@@ -22,7 +22,7 @@
 // needed (vaultUI()); live sync's are cloudSyncUI.js (syncUI()), the same way.
 //
 // Layering: talks to data/cloud/* only (never cloudApi's fetch directly, never db).
-import { esc, confirmModal, alertModal, promptModal } from './ui.js';
+import { esc, fmtDate, confirmModal, alertModal, promptModal } from './ui.js';
 import { recordName, recordKind } from '../data/cloud/syncActivity.js';
 import { isCloudAvailable, isVaultOffered, isWaitlistOnlineOffered, isSyncOffered } from '../data/cloud/cloudConfig.js';
 import { askSame, askClashes } from './mergeQuestions.js';
@@ -37,7 +37,7 @@ import {
   restoreOnNewDevice, deleteCloudData, startBackupScheduler, getServiceNotices, CLOUD_BACKUP_EVENT,
   prepareDirectJoin, adoptOwnKennel
 } from '../data/cloud/cloudBackup.js';
-import { listDevices, requestErase, cancelErase, releaseDeviceLicense } from '../data/cloud/cloudDevices.js';
+import { listDevices, requestErase, cancelErase, releaseDeviceLicense, collapseEndedHelpers } from '../data/cloud/cloudDevices.js';
 import {
   entitlement, cachedEntitlement, startPurchaseLink, finishPurchaseLink, unlinkPurchaseEmails
 } from '../data/cloud/cloudEntitlement.js';
@@ -1357,7 +1357,12 @@ export function devicesModal({ key = '' } = {}) {
         return;
       }
       const syncing = devices.some((d) => d.lastSyncAt) && syncsHere();
-      const rows = devices.map((d) => {
+      const { devices: shown, support } = collapseEndedHelpers(devices);
+      const supportRow = support ? `<li style="padding:10px 0;border-top:1px solid var(--border);">
+            <strong>KennelOS support</strong>
+            <div class="field-hint">${esc(support.lastSeenAt ? `Last helped ${fmtDate(support.lastSeenAt.slice(0, 10))}` : 'Helped you before')}. Signed out.</div>
+          </li>` : '';
+      const rows = shown.map((d) => {
         // A program in step has no one backing device (Cloud Phase 2 plan §6.4).
         const tags = [d.thisDevice ? 'this device' : '', d.backing && !syncing ? 'backs up your records' : ''].filter(Boolean)
           .map((t) => `<span class="faint">· ${esc(t)}</span>`).join(' ');
@@ -1374,7 +1379,7 @@ export function devicesModal({ key = '' } = {}) {
             <div class="field-hint">${esc(deviceStatusText(d))}</div>
             ${actions ? `<div class="form-actions" style="margin-top:6px;">${actions}</div>` : ''}
           </li>`;
-      }).join('');
+      }).join('') + supportRow;
       body.innerHTML = `
         <h2 style="margin-top:0;">Your devices</h2>
         <p class="muted">Every device signed in to this cloud account. Lost one? <strong>Erase</strong> it: the next time it

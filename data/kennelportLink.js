@@ -202,7 +202,7 @@ export async function connectWebsite(kennel, code, deviceLabel) {
   assertWritable();
   if (!websiteLinkOffered()) throw new KennelportError('other', 'Your website isn\'t available in this edition.');
   if (!kennel?.id) throw new KennelportError('other', 'Choose a kennel first.');
-  const out = await redeemLinkCode(code, kennel.id, deviceLabel);
+  const out = await redeemLinkCode(code, kennel.id, deviceLabel, { helper: isConfirmedHelperSession() });
   if (!out?.token) throw new KennelportError('other', 'KennelPort didn\'t send a link. Try a new code.');
   await setWebsiteLink(kennel.id, { token: out.token, site: out.site, device_label: deviceLabel });
   await applyKennelFacts(kennel, out.site, null);

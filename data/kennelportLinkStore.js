@@ -79,6 +79,11 @@ export async function notePortalResult(kennelId, result) {
   await db.device_secrets.put({ ...row, portal_last: { at: new Date().toISOString(), ...result } });
 }
 
+// Every website link on this device (one per kennel): the tokens an erase stops first.
+export async function allWebsiteLinks() {
+  return (await db.device_secrets.toArray()).filter((r) => String(r.id).startsWith('kennelport:') && r.token);
+}
+
 export async function clearWebsiteLink(kennelId) {
   if (kennelId) await db.device_secrets.delete(rowId(kennelId));
   forgetStrip();

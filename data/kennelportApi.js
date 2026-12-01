@@ -12,7 +12,7 @@
 // like cloudConfig.js. Both null (Lite, Demo): websiteLinkOffered() is false, so
 // nothing about the website shows and no request is made.
 //
-//   POST   /v1/link    { code, kennel_id, device_label }  → { token, site }
+//   POST   /v1/link    { code, kennel_id, device_label, helper? }  → { token, site }
 //   GET    /v1/link    (token) → { linked, site, last_bundle_at }
 //   DELETE /v1/link    (token) → { linked: false }
 //   POST   /v1/bundle  (token, the bundle) → { summary, addresses, site }
@@ -80,8 +80,10 @@ async function call(method, path, { token = null, body } = {}) {
 }
 
 // Connect website: the code from KennelPort Site Manager's Link KennelOS.
-export const redeemLinkCode = (code, kennelId, deviceLabel) =>
-  call('POST', '/v1/link', { body: { code: String(code ?? ''), kennel_id: kennelId, device_label: String(deviceLabel ?? '').slice(0, 60) } });
+// `helper`: this is KennelOS support's helper device on her account, so KennelPort names
+// it KennelOS support and stops it by itself after a day unused.
+export const redeemLinkCode = (code, kennelId, deviceLabel, { helper = false } = {}) =>
+  call('POST', '/v1/link', { body: { code: String(code ?? ''), kennel_id: kennelId, device_label: String(deviceLabel ?? '').slice(0, 60), ...(helper ? { helper: true } : {}) } });
 
 export const linkStatus = (token) => call('GET', '/v1/link', { token });
 

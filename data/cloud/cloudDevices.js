@@ -142,6 +142,7 @@ async function doErase(token, endHelpToken = null) {
   // No alerts for the account once its records are gone (review K12-8): an erase
   // and support's hand-back both come through here.
   await forgetAlertsHere(token);
+  await stopWebsiteLinksHere();
   await wipeThisDevice();
   if (token) setPendingEraseAck(token);
   if (endHelpToken) setPendingAssistEnd(endHelpToken);
@@ -150,6 +151,36 @@ async function doErase(token, endHelpToken = null) {
   await finishEraseAck({ licenseReleased });
   await finishAssistEnd();
   try { globalThis.location?.reload?.(); } catch { /* not a browser */ }
+}
+
+// Support's helper devices whose help has ended (signed out, nothing waiting on them):
+// her device list shows them as one line, since support often helps from a private tab
+// that is a new device every time (the owner, 2026-11-27). A helper still signed in, or
+// one with an erase or a Pro activation to act on, keeps its own row.
+// → { devices (the rest, in order), support: { count, lastSeenAt } | null }.
+export function collapseEndedHelpers(devices = []) {
+  const ended = (d) => d.helper && d.status !== 'signed-in' && !d.erase && !d.licenseInstanceId && !d.thisDevice;
+  const gone = devices.filter(ended);
+  const lastSeenAt = gone.map((d) => d.lastSeenAt).filter(Boolean).sort().pop() || null;
+  return { devices: devices.filter((d) => !ended(d)), support: gone.length ? { count: gone.length, lastSeenAt } : null };
+}
+
+// Before a wipe, each KennelPort website link on this device is stopped there, so her
+// Site Manager's Link KennelOS list doesn't keep a device that no longer exists (support's
+// Hand back above all, often from a private tab). Best effort, a few seconds at most:
+// offline, KennelPort stops a support link by itself after a day unused, and she can
+// Stop this device there. The kennel's own records are left alone (they're being wiped).
+export const STOP_LINKS_WAIT_MS = 4000;
+async function stopWebsiteLinksHere() {
+  try {
+    const [{ allWebsiteLinks }, { stopLink }] = await Promise.all([import('../kennelportLinkStore.js'), import('../kennelportApi.js')]);
+    const links = await allWebsiteLinks();
+    if (!links.length) return;
+    await Promise.race([
+      Promise.allSettled(links.map((l) => stopLink(l.token))),
+      new Promise((resolve) => setTimeout(resolve, STOP_LINKS_WAIT_MS))
+    ]);
+  } catch { /* the wipe goes ahead regardless */ }
 }
 
 // An End help a helper device couldn't send when it handed back: sent now. Kept
