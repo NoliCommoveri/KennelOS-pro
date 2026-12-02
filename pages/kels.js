@@ -317,6 +317,19 @@ const TASKS = [
     run: async (opts) => (await import('../assets/waitlistSetupUI.js')).runWaitlistSetupTask(chat, opts)
   },
   {
+    id: 'pickup-setup',
+    label: () => 'Set up pickup',
+    sub: 'Your pickup places, mileage and fees, and each litter\'s pickup times',
+    keywords: ['pickup', 'pick up', 'pickups', 'pickup place', 'pickup location', 'location', 'locations', 'meetup', 'meet up', 'where',
+      'mileage', 'miles', 'per mile', 'flat fee', 'transport', 'transport fee', 'delivery', 'drive', 'pickup times', 'times', 'schedule',
+      'go home', 'going home', 'boarding'],
+    // Pro (pickup lives with the waitlist); its script is Pro-only, so it's imported on
+    // start. Never in the Demo, which saves nothing.
+    available: () => editionFlags.waitlist && !editionFlags.demoMode,
+    priority: () => 23,
+    run: async (opts) => (await import('../assets/pickupSetupUI.js')).runPickupSetupTask(chat, opts)
+  },
+  {
     id: 'waitlist-review',
     label: () => 'Review my waitlist',
     sub: 'Requests, messages, backing out, offers and picks, applications and fees',

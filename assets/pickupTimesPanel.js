@@ -16,11 +16,11 @@ import { waitlistEntryRepo } from '../data/waitlistEntryRepo.js';
 import { waitlistOfferRepo } from '../data/waitlistOfferRepo.js';
 import { saleRepo } from '../data/saleRepo.js';
 import { familySale } from '../data/familyExtras.js';
-import { pickupLocations, cleanSlots, makeSlots, timeRange, slotBookings, ruleFor, withDateRule, copyDateRules, slotConflicts } from '../data/pickupSlots.js';
+import { pickupLocations, cleanSlots, makeSlots, timeRange, slotBookings, ruleFor, slotConflicts } from '../data/pickupSlots.js';
 import { monthOf, shiftMonth, monthGridDates, weekdayHeads } from '../data/calendarMath.js';
 import { kennelChargeList } from '../data/extraCharges.js';
 import { waitlistConfig } from '../data/waitlistRules.js';
-import { editPickupTime } from '../data/waitlistActions.js';
+import { editPickupTime, addPickupTimes, setPickupDateRule, copyPickupTimes, removeOpenPickupTimes } from '../data/waitlistActions.js';
 import { kennelToday } from '../data/dateUtils.js';
 import { esc, fmtDate, confirmModal, alertModal } from './ui.js';
 import { afterPickupApproval } from './waitlistUI.js';
@@ -162,6 +162,7 @@ export async function renderPickupTimesPanel({ mount, litter, onChange = async (
   const upcoming = slots.filter((s) => s.date >= today);
   mount.innerHTML = `<section class="card">
     <h2 style="margin-top:0;">Pickup times</h2>
+    <p class="field-hint"><a href="kels.html?task=pickup-setup&amp;litter=${encodeURIComponent(litter.id)}">Set up pickup with Kels</a>: places, fees and these times, step by step.</p>
     ${!places.length ? '<p class="field-hint">Add your pickup places first: Kennel page, <strong>Pickup &amp; transport</strong>.</p>' : `
     <p class="field-hint">Every pickup and drop-off for this litter shows here. Families whose pup is picked choose one of your times on their status page; once you approve it, it shows as booked. Tap a day to add a time (even last minute), book one for a family, or set the day's rule (a package it needs, or your standard boarding).</p>
     <div class="cal-toolbar">
@@ -191,7 +192,6 @@ export async function renderPickupTimesPanel({ mount, litter, onChange = async (
   </section>`;
 
   const refresh = async () => { await onChange(); };
-  const saveSlots = async (next) => { await litterRepo.update(litter.id, { pickup_slots: cleanSlots(next) }); };
   mount.querySelectorAll('[data-pt-month]').forEach((b) => b.addEventListener('click', () => {
     shownMonth.set(litter.id, shiftMonth(month, Number(b.dataset.ptMonth)));
     renderPickupTimesPanel({ mount, litter, onChange });
@@ -205,7 +205,7 @@ export async function renderPickupTimesPanel({ mount, litter, onChange = async (
     if (error) { mount.querySelector('#ptb-msg').innerHTML = `<span class="inline-error">${esc(error)}</span>`; return; }
     if (!(await okToAdd(made))) return;
     shownMonth.set(litter.id, monthOf(made[0].date));
-    await saveSlots([...slots, ...made]);
+    await addPickupTimes(litter.id, made);
     await refresh();
   });
   mount.querySelectorAll('[data-pt-day]').forEach((b) => b.addEventListener('click', () => {
@@ -316,7 +316,7 @@ export async function renderPickupTimesPanel({ mount, litter, onChange = async (
     overlay.querySelector('#pt-rule')?.addEventListener('change', async (e) => {
       const v = e.target.value;
       const rule = v === 'boarding' ? { boarding: true } : v.startsWith('x:') ? { requires_list_id: v.slice(2) } : null;
-      try { await litterRepo.update(litter.id, { pickup_date_rules: withDateRule(litter, date, rule) }); changed = true; } catch (err) { fail(err); }
+      try { await setPickupDateRule(litter.id, date, rule); changed = true; } catch (err) { fail(err); }
     });
     overlay.querySelectorAll('[data-book]').forEach((b) => b.addEventListener('click', () => {
       const box = overlay.querySelector(`[data-book-for="${CSS.escape(b.dataset.book)}"]`);
@@ -349,7 +349,7 @@ export async function renderPickupTimesPanel({ mount, litter, onChange = async (
     }));
     overlay.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', async () => {
       try {
-        await saveSlots(slots.filter((s) => s.id !== b.dataset.remove));
+        await removeOpenPickupTimes([b.dataset.remove]);
         changed = true;
         await close();
       } catch (err) { fail(err); }
@@ -369,7 +369,7 @@ export async function renderPickupTimesPanel({ mount, litter, onChange = async (
       if (who && made.length !== 1) return fail(new Error('To book it for a family, make one time: one place, and leave "Split into" empty.'));
       if (!(await okToAdd(made))) return;
       try {
-        await saveSlots([...slots, ...made]);
+        await addPickupTimes(litter.id, made);
         changed = true;
         if (who) await book(who, made[0].id);
         else await close();
@@ -383,14 +383,12 @@ export async function renderPickupTimesPanel({ mount, litter, onChange = async (
     if (!others.length) { await confirmModal({ title: 'No other litter', message: 'There\'s no other open litter in this kennel to copy them to.', confirmLabel: 'OK' }); return; }
     const pick = await chooseLitter(others);
     if (!pick) return;
-    const fresh = upcoming.map((s) => ({ ...s, id: crypto.randomUUID() }));
     // Each date's rule (an extra it needs, or boarding) goes with its times.
-    const { rules, copied, kept } = copyDateRules(litter, pick, fresh.map((s) => s.date));
-    await litterRepo.update(pick.id, { pickup_slots: cleanSlots([...(pick.pickup_slots || []), ...fresh]), pickup_date_rules: rules });
+    const { count, copied, kept } = await copyPickupTimes(litter.id, pick.id, { today });
     const name = pick.nickname || 'that litter';
     const ruleWords = [copied ? `${copied} date rule${copied === 1 ? '' : 's'} went with them` : '',
       kept ? `${kept} date${kept === 1 ? '' : 's'} there already had a rule of ${kept === 1 ? 'its' : 'their'} own, kept as it was` : ''].filter(Boolean).join('; ');
-    await confirmModal({ title: 'Copied', message: `${fresh.length} time${fresh.length === 1 ? '' : 's'} copied to ${name}.${ruleWords ? ` ${ruleWords[0].toUpperCase()}${ruleWords.slice(1)}.` : ''}`, confirmLabel: 'OK' });
+    await confirmModal({ title: 'Copied', message: `${count} time${count === 1 ? '' : 's'} copied to ${name}.${ruleWords ? ` ${ruleWords[0].toUpperCase()}${ruleWords.slice(1)}.` : ''}`, confirmLabel: 'OK' });
   });
 }
 

@@ -58,6 +58,27 @@ export function locationsProblem(rows) {
   return '';
 }
 
+// What a place is in use for, from today on, before she removes it: its open times on
+// her litters (removed with it), and what holds it (a time a family booked or asked
+// for, or a pickup she set there herself), which keeps it: she hides it from families
+// instead. Past times stay as they were. `bookings`: slotBookings over every litter.
+// → { open: [slot id], held: n }
+export function placeUse({ placeId, litters = [], events = [], bookings = new Map(), today = '' }) {
+  const open = [];
+  let held = 0;
+  for (const l of litters) {
+    if (l?.is_archived) continue;
+    for (const s of cleanSlots(l.pickup_slots)) {
+      if (s.location_id !== placeId || s.date < today) continue;
+      if (bookings.get(s.id)) held++;
+      else open.push(s.id);
+    }
+  }
+  held += events.filter((e) => !e.is_archived && e.event_type === 'placement' && e.event_date >= today
+    && !e.details?.pickup_slot_id && e.details?.location_id === placeId).length;
+  return { open, held };
+}
+
 // --- Her times -----------------------------------------------------------------------
 
 const minutes = (hm) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));

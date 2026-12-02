@@ -42,7 +42,7 @@ import { saleRepo } from './saleRepo.js';
 import { depositPayChanges } from './discounts.js';
 import { familySale, pupBirthDate, withExtraRequest } from './familyExtras.js';
 import { withPickupRequest, pickupFrom, pickupWish, pendingPickupRequests } from './familyPickup.js';
-import { pickupLocations, timeRange, ruleFor, standardBoarding, slotBookings, familySlots, cleanSlots, placeMiles, busyWindows, openTimes, driveClashes, drivePerMile, parseClock } from './pickupSlots.js';
+import { pickupLocations, timeRange, ruleFor, standardBoarding, slotBookings, familySlots, cleanSlots, placeMiles, busyWindows, openTimes, driveClashes, drivePerMile, parseClock, withDateRule, copyDateRules, placeUse } from './pickupSlots.js';
 import { pickupFor, PICKUP_TITLE, DROPOFF_TITLE, BOARDING_TITLE } from './goHome.js';
 import { eventRepo } from './eventRepo.js';
 import { placeFee } from './transportFee.js';
@@ -2576,6 +2576,63 @@ export const removeOpenPickupTimes = atomic(async function removeOpenPickupTimes
   }
   return removed;
 });
+
+// Add new pickup times to a litter (pickupSlots.makeSlots made them; the Litter page's
+// Pickup times and Kels's Set up pickup). → the litter
+export const addPickupTimes = atomic(async function addPickupTimes(litterId, made) {
+  const litter = await litterRepo.getById(litterId);
+  if (!litter) throw new Error('That litter isn\'t here any more.');
+  return litterRepo.update(litter.id, { pickup_slots: cleanSlots([...(litter.pickup_slots || []), ...(made || [])]) });
+});
+
+// One date's rule on a litter (a package it needs, standard boarding, or null for none).
+export const setPickupDateRule = atomic(async function setPickupDateRule(litterId, date, rule) {
+  const litter = await litterRepo.getById(litterId);
+  if (!litter) throw new Error('That litter isn\'t here any more.');
+  return litterRepo.update(litter.id, { pickup_date_rules: withDateRule(litter, date, rule) });
+});
+
+// Copy a litter's times from `today` on to another litter, as new open times; each
+// date's rule goes with its times unless that date already has one there.
+// → { count, copied, kept }
+export const copyPickupTimes = atomic(async function copyPickupTimes(fromId, toId, { today } = {}) {
+  const [from, to] = await Promise.all([litterRepo.getById(fromId), litterRepo.getById(toId)]);
+  if (!from || !to) throw new Error('That litter isn\'t here any more.');
+  today ??= await kennelDay(from.kennel_id);
+  const fresh = cleanSlots(from.pickup_slots).filter((s) => s.date >= today).map((s) => ({ ...s, id: crypto.randomUUID() }));
+  const { rules, copied, kept } = copyDateRules(from, to, fresh.map((s) => s.date));
+  await litterRepo.update(to.id, { pickup_slots: cleanSlots([...(to.pickup_slots || []), ...fresh]), pickup_date_rules: rules });
+  return { count: fresh.length, copied, kept };
+});
+
+// What one of her places is in use for from today on (pickupSlots.placeUse), across
+// the kennel's litters. → { open: [slot id], held: n }
+export async function pickupPlaceUse(kennelId, placeId, { today } = {}) {
+  today ??= await kennelDay(kennelId);
+  const litters = (await litterRepo.getAll()).filter((l) => l.kennel_id === kennelId);
+  const [events, entries, sales, offers] = await Promise.all([eventRepo.getByType('placement'), waitlistEntryRepo.getByKennel(kennelId), saleRepo.getAll(), waitlistOfferRepo.getByKennel(kennelId)]);
+  const bookings = slotBookings(events, entries, { live: (en) => Boolean(familySale(en, sales, offers, entries)) });
+  return placeUse({ placeId, litters, events, bookings, today });
+}
+
+// Remove one of her places, with its open times on her litters. Refused while a
+// family's booking or request, or a pickup she set there, still holds it: hide it
+// from families instead. → { kennel, removedTimes }
+export const removePickupPlace = atomic(async function removePickupPlace(kennelId, placeId) {
+  const kennel = await kennelRepo.getById(kennelId);
+  const places = pickupLocations(kennel);
+  const place = places.find((l) => l.id === placeId);
+  if (!place) throw new Error('That pickup place isn\'t on your list any more.');
+  const use = await pickupPlaceUse(kennelId, placeId);
+  if (use.held) throw new Error(placeHeldText(place.label, use.held));
+  const removedTimes = await removeOpenPickupTimes(use.open);
+  const rest = places.filter((l) => l.id !== placeId);
+  const saved = await kennelRepo.update(kennelId, { pickup_locations: pickupLocations({ pickup_locations: rest }) });
+  return { kennel: saved, removedTimes };
+});
+
+// Why a place in use can't go (the Kennel page and Kels say the same).
+export const placeHeldText = (label, n, next = 'Untick Show to families to stop new bookings there.') => `${label} has ${n} pickup${n === 1 ? '' : 's'} booked or asked for from today on, so it stays.${next ? ` ${next}` : ''}`;
 
 // A family's pickup requests still waiting, closed because she set their pickup.
 async function closeWaitingPickups(entry, date) {

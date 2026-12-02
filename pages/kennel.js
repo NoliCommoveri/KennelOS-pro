@@ -45,7 +45,7 @@ import { waitlistPolicies, validatePolicies, newPolicy, POLICY_LIMITS } from '..
 import { policyStarters, policyHint, basisChanges } from '../data/waitlistPolicies.js';
 import { qaListHtml, wireQaList } from '../assets/qaListEditor.js';
 import { EMAIL_TEMPLATE_KINDS, EMAIL_PLACEHOLDERS, DEFAULT_EMAIL_TEMPLATES, emailTemplate } from '../data/waitlistEmails.js';
-import { esc, badge, fmtDate, fmtMoney, param, todayYMD, selectModal, alertModal } from '../assets/ui.js';
+import { esc, badge, fmtDate, fmtMoney, param, todayYMD, selectModal, alertModal, confirmModal } from '../assets/ui.js';
 import { copyKennelSetup } from '../data/kennelSetupCopy.js';
 import { getMyKennelId } from '../data/settings.js';
 import { renderExpensePanel } from '../assets/expensePanel.js';
@@ -1324,7 +1324,7 @@ function pickupCard(k) {
   return `
     <section class="card" data-ks="pickup">
       <h2 style="margin-top:0;">Pickup places</h2>
-      <p class="field-hint">Where families pick up their puppies. Your <strong>standard location</strong> is where every mileage figure starts: use a public place near you, not your home address. Set pickup times on each litter's page.</p>
+      <p class="field-hint">Where families pick up their puppies. Your <strong>standard location</strong> is where every mileage figure starts: use a public place near you, not your home address. Set pickup times on each litter's page, or <a href="kels.html?task=pickup-setup&amp;kennel=${encodeURIComponent(k.id)}">set it all up with Kels</a>.</p>
       <p class="field-hint">A place's <strong>set transport fee</strong> goes on the sale when a family picks up there; leave it blank to charge your fee per mile on its miles. Its miles also block off your drive time, so families never book a time you can't make.</p>
       <div id="pl-list">${(places.length ? places : [{ id: '', label: '', address: '', notes: '', is_standard: true, show_to_families: true }]).map(placeRow).join('')}</div>
       <button type="button" class="btn btn-sm" data-pl="add">+ Add a place</button>
@@ -1367,6 +1367,25 @@ async function onSavePickup() {
   const configProblem = waitlistConfigProblem(waitlist_config);
   if (configProblem) { showError(configProblem); return; }
   try {
+    // A place she removed: kept while a pickup holds it, else its open times go with it.
+    const keptIds = new Set(pickupLocations({ pickup_locations: rows }).map((l) => l.id));
+    const gone = pickupLocations(kennel).filter((l) => !keptIds.has(l.id));
+    let openTimes = [];
+    let actions = null;
+    if (gone.length) {
+      actions = await import('../data/waitlistActions.js');
+      for (const g of gone) {
+        const use = await actions.pickupPlaceUse(kennel.id, g.id);
+        if (use.held) { showError(actions.placeHeldText(g.label, use.held)); return; }
+        openTimes = openTimes.concat(use.open);
+      }
+      if (openTimes.length && !(await confirmModal({
+        title: 'Remove its open times too?',
+        message: `${gone.map((g) => g.label).join(', ')} ${gone.length === 1 ? 'has' : 'have'} ${openTimes.length} open pickup time${openTimes.length === 1 ? '' : 's'} on your litters. Nobody has booked ${openTimes.length === 1 ? 'it' : 'them'}, so ${openTimes.length === 1 ? 'it goes' : 'they go'} with the place.`,
+        confirmLabel: 'Remove them', cancelLabel: 'Go back'
+      }))) return;
+    }
+    if (openTimes.length) await actions.removeOpenPickupTimes(openTimes);
     await kennelRepo.update(kennel.id, { pickup_locations: pickupLocations({ pickup_locations: rows }), waitlist_config });
     await reloadKennel();
     renderConfig();
