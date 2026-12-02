@@ -8,12 +8,16 @@ import { todayYMD } from './dateUtils.js';
 // carries into date_of_birth once it's an actual (not projected) date — a
 // litter can still be "Expected" with a future whelp_date when placeholders
 // get added, and Dog rejects a future date_of_birth outright.
+// A pup's breeder kennel (also dog.js on linking a litter): your own dam's
+// kennel; on a foster-in litter the outside dam's kennel (her owner bred it,
+// guide §25); else none. Never the pup's filing kennel, which is the litter's.
+export function breederKennelFor(litter, dam) {
+  if (!dam || !dam.kennel_id) return null;
+  if (['owned', 'co_owned'].includes(dam.ownership_type)) return dam.kennel_id;
+  return litter?.foster_direction === 'foster_in' ? dam.kennel_id : null;
+}
+
 export function baseFromLitter(litter, dam) {
-  // Breeder kennel inherits the dam's own kennel_id when she's your own dog
-  // (owned/co-owned) — the same "dam is my dog" rule dog.js applies when a
-  // Litter is linked after the fact. A dam you don't own says nothing about
-  // which of your kennels bred this puppy, so it's left for the user to set.
-  const damIsMine = dam && ['owned', 'co_owned'].includes(dam.ownership_type);
   return {
     litter_id: litter.id,
     dam_id: litter.dam_id || null,
@@ -22,12 +26,9 @@ export function baseFromLitter(litter, dam) {
     date_of_birth: (litter.whelp_date && litter.whelp_date <= todayYMD()) ? litter.whelp_date : '',
     status: 'puppy',
     ownership_type: 'owned',
-    breeder_kennel_id: damIsMine ? (dam.kennel_id || null) : null,
-    // Kennel scope (Multi-Kennel Scope Spec §6): the puppy is ours (ownership_type
-    // 'owned' above), so it needs a required own-kennel scope — inherited from the
-    // LITTER, not the dam. The litter is the thing that belongs to a kennel, and on
-    // a foster-in litter the dam's kennel is somebody else's. Distinct from
-    // breeder_kennel_id above, which records who BRED the pup.
+    breeder_kennel_id: breederKennelFor(litter, dam),
+    // Kennel scope (Multi-Kennel Spec §6): the pup is ours, so it is filed under
+    // the LITTER's kennel, not the dam's (on foster-in that's somebody else's).
     kennel_id: litter.kennel_id || null
   };
 }

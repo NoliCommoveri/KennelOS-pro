@@ -309,7 +309,7 @@ function renderView() {
       ${row('Dam', dogLink(d.dam_id))}
       ${row('Litter', d.litter_id ? `<a href="litter.html?id=${encodeURIComponent(d.litter_id)}">${esc(litterLabel(d.litter_id) || 'View litter')}</a>` : '')}
       ${row('Breeder kennel', esc(kennelName(d.breeder_kennel_id)))}
-      ${d.pedigree_only ? '' : `${row('Ownership', badge(OWNERSHIP_TYPE, d.ownership_type))}
+      ${d.pedigree_only ? '' : `${row('Ownership', fosterInCare(d) ? FOSTER_CARE_BADGE : badge(OWNERSHIP_TYPE, d.ownership_type))}
       ${row('Owner', esc(contactName(d.owner_contact_id)))}
       ${row('Co-owners', coOwners)}
       ${d.ownership_type === 'co_owned' ? row('Lives with', d.lives_with_contact_id ? esc(contactName(d.lives_with_contact_id)) : 'You') : ''}
@@ -337,6 +337,17 @@ function otherRegistrationsHtml(list) {
 }
 
 // --- Rendering: edit form ------------------------------------------------
+// A pup from a foster-in litter (guide §25): someone else's, in her care to sell.
+// The app keeps it on Owned, which files it under the litter's kennel (that
+// kennel's waitlist, website and reports); the page says what that means so it
+// isn't switched to External, which would show it under every kennel.
+function fosterInCare(d) {
+  if (!editionFlags.fosterArrangement || d.ownership_type !== 'owned' || !d.litter_id) return false;
+  return ctx.littersById?.get(d.litter_id)?.foster_direction === 'foster_in';
+}
+const FOSTER_CARE_BADGE = '<span class="badge badge-amber">In your care (foster)</span>';
+const FOSTER_CARE_HINT = 'From a foster litter: leave this on Owned while the pup is in your care to sell. That keeps it on this litter\'s kennel, its waitlist and its website. The litter\'s foster partner is the owner.';
+
 function field(label, inner, { required = false, hint = '', wide = false } = {}) {
   return `<div class="field${wide ? ' field-wide' : ''}">
     <label>${esc(label)}${required ? ' <span class="req">*</span>' : ''}</label>
@@ -382,7 +393,7 @@ function renderEdit() {
       ${field('URL', `<input id="f-url" type="url" value="${esc(d.url || '')}" placeholder="https://…">`, { hint: 'A link to this dog\'s photos (an album, a gallery page).' })}
       ${editionFlags.waitlist ? field('Photos online', `<label class="check-inline"><input id="f-photos_online" type="checkbox"${d.photos_online ? ' checked' : ''}> Show the URL as a photos link on waitlist pages</label>`, { hint: 'Families see it as a parent of a litter (public list and family pages) and as a pup on their turn or their pick. Off until you tick it.' }) : ''}
       ${websiteLinkOffered() ? field('Your website', `<label class="check-inline"><input id="f-show_on_website" type="checkbox"${d.show_on_website ? ' checked' : ''}> Show on website</label><label class="check-inline"><input id="f-heats_online" type="checkbox"${d.heats_online ? ' checked' : ''}> Her coming heats may show (the month only)</label>`, { hint: 'This dog gets a page on your KennelPort website when you next press Update website (Settings). Heats are for a dam: each heat you log ahead shows as its month until a pairing takes its place.' }) : ''}
-      ${field('Ownership', `<select id="f-ownership_type">${vocabOptions(editionFlags.externalOwnership ? OWNERSHIP_TYPE : OWNERSHIP_TYPE.filter((o) => ['owned', 'co_owned'].includes(o.value)), d.ownership_type, 'Select…')}</select>`, { required: true })}
+      ${field('Ownership', `<select id="f-ownership_type">${vocabOptions(editionFlags.externalOwnership ? OWNERSHIP_TYPE : OWNERSHIP_TYPE.filter((o) => ['owned', 'co_owned'].includes(o.value)), d.ownership_type, 'Select…')}</select>`, { required: true, hint: fosterInCare(d) ? FOSTER_CARE_HINT : '' })}
       ${field('Status', `<select id="f-status">${vocabOptions(editionFlags.fullDogStatuses ? DOG_STATUS : DOG_STATUS.filter((o) => ['puppy', 'active_breeding', 'retired_breeding', 'deceased'].includes(o.value)), d.status, 'Select…')}</select>`, { required: true })}
       ${d.status === 'puppy' ? field('Disposition', `<select id="f-disposition">${vocabOptions(DISPOSITION, d.disposition || 'undecided')}</select>`, { hint: 'Keeping this puppy or offering it? Drives the prospective-families view. Puppy-only — clears when Status moves past Puppy.' }) : ''}
       ${d.status === 'puppy' ? field('Intended registration', `<select id="f-intended_registration">${vocabOptions(REGISTRATION_TYPE, d.intended_registration || '', 'Not decided')}</select>`, { hint: 'Limited, Full, Co-own or None. Prefills a sale\'s registration (Full adds the litter\'s surcharge to the price)' + (editionFlags.waitlist ? ', and the waitlist only offers this pup to families whose purposes fit it. Leave as Not decided to offer it to everyone.' : '.') }) : ''}
@@ -478,9 +489,9 @@ function renderEdit() {
   // whelp date, if DOB is still empty — a prefill only, never an override. A
   // DOB that already conflicts with the litter's whelp date surfaces as an
   // actionable warning instead (updateWarnings). It also prefills Breeder
-  // kennel from the litter's dam — but only when the dam is your own dog
-  // (owned/co-owned); a litter whose dam belongs to someone else (e.g. a
-  // stud service out) says nothing about which of your kennels bred it.
+  // kennel from the litter's dam (puppyDefaults.breederKennelFor): your own
+  // dam's kennel, or on a foster-in litter the outside dam's kennel; any other
+  // dam you don't own (e.g. a stud service out) says nothing about who bred it.
   // Status drives whether Disposition (puppy-only) is shown at all. Re-render on
   // change so the field appears when Status becomes Puppy and disappears — with
   // its value nulled by readForm — when it moves to any other life-stage.
@@ -488,7 +499,7 @@ function renderEdit() {
     ctx.draft = readForm();
     renderEdit();
   });
-  document.getElementById('f-litter_id').addEventListener('change', (e) => {
+  document.getElementById('f-litter_id').addEventListener('change', async (e) => {
     ctx.draft = readForm();
     const litter = e.target.value ? ctx.littersById.get(e.target.value) : null;
     if (litter && litter.whelp_date && !ctx.draft.date_of_birth) {
@@ -496,9 +507,9 @@ function renderEdit() {
     }
     if (litter && !ctx.draft.breeder_kennel_id) {
       const dam = litter.dam_id ? ctx.dogsById.get(litter.dam_id) : null;
-      if (dam && ['owned', 'co_owned'].includes(dam.ownership_type) && dam.kennel_id) {
-        ctx.draft.breeder_kennel_id = dam.kennel_id;
-      }
+      const { breederKennelFor } = await import('../data/puppyDefaults.js'); // load budget
+      const bred = breederKennelFor(litter, dam);
+      if (bred) ctx.draft.breeder_kennel_id = bred;
     }
     renderEdit();
   });

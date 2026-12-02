@@ -45,7 +45,9 @@ import { waitlistPolicies, validatePolicies, newPolicy, POLICY_LIMITS } from '..
 import { policyStarters, policyHint, basisChanges } from '../data/waitlistPolicies.js';
 import { qaListHtml, wireQaList } from '../assets/qaListEditor.js';
 import { EMAIL_TEMPLATE_KINDS, EMAIL_PLACEHOLDERS, DEFAULT_EMAIL_TEMPLATES, emailTemplate } from '../data/waitlistEmails.js';
-import { esc, badge, fmtDate, fmtMoney, param, todayYMD } from '../assets/ui.js';
+import { esc, badge, fmtDate, fmtMoney, param, todayYMD, selectModal, alertModal } from '../assets/ui.js';
+import { copyKennelSetup } from '../data/kennelSetupCopy.js';
+import { getMyKennelId } from '../data/settings.js';
 import { renderExpensePanel } from '../assets/expensePanel.js';
 import { renderKennelCardSection } from '../assets/kennelCardUI.js';
 import {
@@ -378,13 +380,41 @@ function financesCardHtml(incomeRows, kExpenses) {
 // "You are viewing another kennel" — the switcher's counterpart on the hub, so
 // the page you are reading and the scope the rest of the app is under can be
 // brought into agreement in one click.
-function scopeActionHtml(k) {
+function scopeActionHtml(k, canCopy = false) {
+  const copy = canCopy ? `<button class="btn btn-sm" data-act="copy-setup">Copy setup from…</button>` : '';
   if (getActiveKennelId() === k.id) {
-    return `<p class="field-hint" style="margin-top:10px;">The app is currently scoped to this kennel — lists, hubs, and reports are showing its records.</p>`;
+    return `<p class="field-hint" style="margin-top:10px;">The app is currently scoped to this kennel — lists, hubs, and reports are showing its records.</p>`
+      + (copy ? `<div class="pill-row" style="margin-top:6px;">${copy}</div>` : '');
   }
   return `<div class="pill-row" style="margin-top:10px;">
       <button class="btn btn-sm" data-act="scope-here">Scope the app to ${esc(k.kennel_name)}</button>
+      ${copy}
     </div>`;
+}
+
+// "Copy setup from…" (guide §28.3): another of her own kennels' payment methods,
+// prices, extras, pickup places, waitlist rules, form and programs onto this one,
+// so a second kennel (a foster kennel's own waitlist) runs like her first.
+async function onCopySetup(others) {
+  const from = await selectModal({
+    title: `Copy setup into ${kennel.kennel_name}`,
+    message: `Brings over payment methods, prices, extras, discounts, pickup places, payment schedules, waitlist rules, application form and programs. ${kennel.kennel_name}'s own versions of those are replaced. Its name, logo, website and families stay as they are, and its list doesn't go online until you put it online.`,
+    label: 'Copy from',
+    options: others.map((k) => ({ value: k.id, label: k.kennel_name })),
+    defaultValue: (others.find((k) => k.id === getMyKennelId()) || others[0]).id,
+    confirmLabel: 'Copy setup'
+  });
+  if (!from) return;
+  try {
+    const { programs } = await copyKennelSetup(kennel.id, from);
+    await alertModal({
+      title: 'Setup copied',
+      message: `${kennel.kennel_name} now runs on ${others.find((k) => k.id === from)?.kennel_name || 'that kennel'}'s setup${programs ? `, with ${programs} waitlist program${programs === 1 ? '' : 's'}` : ''}. Change anything here that should differ.`
+    });
+    location.reload();
+  } catch (e) {
+    showError(e.message || String(e));
+  }
 }
 
 async function renderOverview() {
@@ -396,7 +426,11 @@ async function renderOverview() {
     + placementsCardHtml(kSales)
     + financesCardHtml(incomeRows, kExpenses);
   // Not a section: whether the app is scoped here belongs under the heading.
-  els.scope.innerHTML = scopeActionHtml(kennel);
+  const others = editionFlags.multiKennel
+    ? (await kennelRepo.getAll()).filter((k) => k.is_own_kennel && !k.is_archived && k.id !== kennel.id)
+    : [];
+  els.scope.innerHTML = scopeActionHtml(kennel, others.length > 0 && !kennel.is_archived);
+  els.scope.querySelector('[data-act="copy-setup"]')?.addEventListener('click', () => onCopySetup(others));
   els.scope.querySelector('[data-act="scope-here"]')?.addEventListener('click', () => {
     setActiveKennel(kennel.id);
     location.reload();

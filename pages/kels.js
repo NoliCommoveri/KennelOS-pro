@@ -42,7 +42,7 @@ import { isCloudAvailable, isVaultOffered, isWaitlistOnlineOffered } from '../da
 import { isLicenseGated } from '../data/license.js';
 import { param, esc, todayYMD, confirmModal } from '../assets/ui.js';
 import { orderTasks, withStart, withStar } from '../data/kelsFavorites.js';
-import { getKelsFavorites, setKelsFavorites, getKelsTaskUse, setKelsTaskUse, getKelsNoPromote, setKelsNoPromote, getGuidedPeopleDraft, clearGuidedPeopleDraft, getGuidedFormDraft, clearGuidedFormDraft, anyKelsSetupComplete, retireDraft, takeKelsDraftNotice } from '../data/settings.js';
+import { getKelsFavorites, setKelsFavorites, getKelsTaskUse, setKelsTaskUse, getKelsNoPromote, setKelsNoPromote, getGuidedPeopleDraft, clearGuidedPeopleDraft, getGuidedFormDraft, clearGuidedFormDraft, getGuidedFosterDraft, clearGuidedFosterDraft, anyKelsSetupComplete, retireDraft, takeKelsDraftNotice } from '../data/settings.js';
 import { editionFlags } from '../data/editionConfig.js';
 import { isTourMode } from '../data/demoMode.js';
 import { websiteLinkOffered } from '../data/kennelportApi.js';
@@ -54,11 +54,24 @@ const cancelBtn = document.getElementById('kels-cancel');
 document.getElementById('kels-name').textContent = KELS.title;
 document.getElementById('kels-avatar').innerHTML = kelsAvatar({ large: true });
 
-// Kels's tasks. `state`: { pendingLitter, pendingDogs, pendingPeople, pendingForm, litters: { open, withPups }, prep: { litters }, setup: { dogs }, dogs: { breeding, heatsDue, missing } }.
+// Kels's tasks. `state`: { pendingLitter, pendingDogs, pendingPeople, pendingForm, pendingFoster, litters: { open, withPups }, prep: { litters }, setup: { dogs }, dogs: { breeding, heatsDue, missing } }.
 // Add people (Pro, contacts): its script is Pro-only, so it's imported on start.
 const runPeople = async (opts) => (await import('../assets/guidedPeopleUI.js')).runPeopleTask(chat, opts);
 // Set up my application form (Pro, waitlist): the same.
 const runForm = async (opts) => (await import('../assets/guidedFormUI.js')).runFormTask(chat, opts);
+// Set up a foster litter (Pro: foster arrangements with outside dogs and contacts): the same.
+const runFoster = async (opts) => (await import('../assets/guidedFosterUI.js')).runFosterTask(chat, opts);
+const fosterOffered = () => editionFlags.fosterArrangement && editionFlags.externalOwnership && editionFlags.contactsSection;
+// The foster draft's rules (data/guidedFoster.js) load only when a draft is kept
+// (load budget); the menu's state() answers with them, the sync checks read raw.
+const keptFoster = () => { const d = getGuidedFosterDraft(); return d && !d.done ? d : null; };
+async function pendingFoster() {
+  const d = keptFoster();
+  if (!d) return null;
+  const { pendingFosterDraft } = await import('../data/guidedFoster.js');
+  if (!pendingFosterDraft(d)) { retireDraft('guidedFosterDraft', d, 'foster litter'); return null; }
+  return d;
+}
 
 const TASKS = [
   {
@@ -104,6 +117,17 @@ const TASKS = [
     resumable: true,
     discard: clearGuidedFormDraft,
     run: (opts) => runForm({ ...opts, resume: true })
+  },
+  {
+    id: 'resume-foster',
+    label: (s) => `Finish setting up ${s.pendingFoster?.label || 'your foster litter'}`,
+    sub: 'Pick up where we left off',
+    keywords: ['continue', 'resume', 'unfinished', 'draft', 'foster', 'foster litter'],
+    available: (s) => Boolean(s.pendingFoster),
+    priority: () => 96,
+    resumable: true,
+    discard: clearGuidedFosterDraft,
+    run: (opts) => runFoster({ ...opts, resume: true })
   },
   {
     id: 'get-started',
@@ -179,6 +203,31 @@ const TASKS = [
       return null;
     },
     run: (opts) => runLitterTask(chat, opts)
+  },
+  {
+    id: 'foster-litter',
+    label: () => 'Set up a foster litter',
+    sub: editionFlags.waitlist ? 'The owner, their dogs, the terms and the breeding, then its own waitlist' : 'The owner, their dogs, the terms and the breeding',
+    keywords: ['foster', 'foster litter', 'foster in', 'fostering', 'foster agreement', 'foster home', 'raise a litter', 'someone else\'s dog',
+      'outside dam', 'owner', 'guardian', 'emergency', 'sell for', 'income split', 'split', 'per puppy',
+      ...(editionFlags.multiKennel ? ['separate waitlist', 'second kennel', 'new kennel'] : [])],
+    available: fosterOffered,
+    priority: () => 32,
+    resumable: true,
+    discard: clearGuidedFosterDraft,
+    beforeStart: async () => {
+      const p = await pendingFoster();
+      if (!p) return null;
+      await chat.say(`You have a foster litter you didn't finish setting up (${esc(p.label || 'started earlier')}). Want to finish that one first?`);
+      const pick = await chat.choose([
+        { label: 'Finish that one', value: 'resume', primary: true },
+        { label: 'Start fresh (throw it away)', value: 'fresh' }
+      ]);
+      if (pick === 'resume') return { taskId: 'resume-foster' };
+      clearGuidedFosterDraft();
+      return null;
+    },
+    run: (opts) => runFoster(opts)
   },
   {
     id: 'prep-pups',
@@ -363,6 +412,7 @@ async function state() {
     pendingLitter: pendingLitterDraft(), pendingDogs: pendingDogsDraft(),
     pendingPeople: editionFlags.contactsSection ? pendingPeopleDraft(getGuidedPeopleDraft()) : null,
     pendingForm: editionFlags.waitlist ? pendingFormDraft(getGuidedFormDraft()) : null,
+    pendingFoster: fosterOffered() ? await pendingFoster() : null,
     litters, prep, setup: { dogs, complete: anyKelsSetupComplete() }, dogs: dogCare, tests, waitlist
   };
 }
@@ -484,7 +534,8 @@ const DRAFT_OF = new Map([
   [discardGuidedLitterDraft, pendingLitterDraft],
   [discardGuidedDogsDraft, pendingDogsDraft],
   [clearGuidedPeopleDraft, () => pendingPeopleDraft(getGuidedPeopleDraft())],
-  [clearGuidedFormDraft, () => pendingFormDraft(getGuidedFormDraft())]
+  [clearGuidedFormDraft, () => pendingFormDraft(getGuidedFormDraft())],
+  [clearGuidedFosterDraft, keptFoster]
 ]);
 function hasDraft(task) {
   const draft = DRAFT_OF.get(task?.discard)?.();

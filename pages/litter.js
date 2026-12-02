@@ -19,7 +19,7 @@ import { coverRules, litterCover } from '../data/costCover.js';
 import { websiteLinkOffered } from '../data/kennelportApi.js';
 import { waitlistConfig, plannedOpening, deadlineLabel, timeLabel, HALF_HOURS } from '../data/waitlistRules.js';
 import { litterMarked, LIVE_LITTER_STATUSES } from '../data/siteExport.js';
-import { esc, badge, fmtDate, fmtMoney, todayYMD, param, confirmModal, dogRefHtml, dogOptgroups } from '../assets/ui.js';
+import { esc, badge, fmtDate, fmtMoney, todayYMD, param, confirmModal, selectModal, wireActionMenu, dogRefHtml, dogOptgroups } from '../assets/ui.js';
 import { renderUpgradeNudge } from '../assets/upgradeNudge.js';
 import { addDaysToYMD } from '../data/dateUtils.js';
 import { renderTimeline } from '../assets/timeline.js';
@@ -528,10 +528,25 @@ async function renderHeaderActions() {
       : l.status !== 'closed'
         ? `<a class="btn btn-sm" href="kels.html?task=checkin&litter=${encodeURIComponent(l.id)}">✨ Check in with Kels</a>`
         : '';
-  els.headerActions.innerHTML = `
+  // Several own kennels: Move, Archive and Delete in a More menu.
+  const moveTo = otherOwnKennels(l);
+  els.headerActions.innerHTML = moveTo.length
+    ? `
+    ${guidedBtn}
+    <div class="action-menu" id="litter-manage">
+      <button class="btn btn-sm" type="button" aria-haspopup="menu" aria-expanded="false">More ▾</button>
+      <div class="action-menu-list" role="menu" hidden>
+        <button type="button" role="menuitem" id="btn-move-kennel" title="File this litter, its puppies and their sales under another of your kennels">Move to kennel…</button>
+        ${editionFlags.manualDogArchive ? `<button type="button" role="menuitem" id="btn-archive">${l.is_archived ? 'Unarchive' : 'Archive'}</button>` : ''}
+        <button type="button" role="menuitem" id="btn-delete"${blockers.length ? ' disabled' : ''} title="${esc(delTitle)}">Delete…</button>
+      </div>
+    </div>`
+    : `
     ${guidedBtn}
     ${archiveBtn}
     <button class="btn btn-danger btn-sm" id="btn-delete"${blockers.length ? ' disabled' : ''} title="${esc(delTitle)}">Delete</button>`;
+  if (moveTo.length) wireActionMenu(document.getElementById('litter-manage'));
+  document.getElementById('btn-move-kennel')?.addEventListener('click', () => moveToKennel(moveTo).catch((e) => showError(e.message || String(e))));
   document.getElementById('btn-archive')?.addEventListener('click', toggleArchive);
   const del = document.getElementById('btn-delete');
   if (!blockers.length) del.onclick = doDelete;
@@ -830,9 +845,11 @@ async function doSave() {
       // then the active/sole kennel. A foster-IN litter out of an external dam
       // inherits nothing from her (her kennel is somebody else's), so it lands on
       // the active kennel, which is right: we are the ones raising it.
-      candidate.kennel_id = await resolveKennelIdForWrite({
+      const resolved = await resolveKennelIdForWrite({
         inheritFrom: [ctx.dogsById.get(candidate.dam_id), ctx.dogsById.get(candidate.sire_id)]
       });
+      candidate.kennel_id = await askLitterKennel(candidate, resolved);
+      if (candidate.kennel_id === false) return; // she cancelled the kennel question
       const saved = await litterRepo.create(candidate);
       // A litter recorded after the fact is often created already whelped.
       if (WHELPED_OR_LATER.includes(saved.status)) {
@@ -878,6 +895,56 @@ async function doSave() {
       showError(e.message || String(e));
     }
   }
+}
+
+// --- Which kennel a litter is filed under (guide §25) ---
+// Her other own live kennels (Pro, several; else empty: no change).
+function otherOwnKennels(l) {
+  if (!editionFlags.multiKennel) return [];
+  return [...ctx.kennelsById.values()]
+    .filter((k) => k.is_own_kennel && !k.is_archived && k.id !== l?.kennel_id)
+    .sort((a, b) => String(a.kennel_name || '').localeCompare(String(b.kennel_name || '')));
+}
+const kennelLabel = (id) => ctx.kennelsById.get(id)?.kennel_name || 'that kennel';
+
+// A new foster litter, or one nothing files: which kennel? Preset to its
+// pairing's, then the resolved one. → kennel id, or false if she cancels.
+async function askLitterKennel(candidate, resolved) {
+  const own = editionFlags.multiKennel
+    ? [...ctx.kennelsById.values()].filter((k) => k.is_own_kennel && !k.is_archived)
+    : [];
+  if (own.length < 2) return resolved;
+  if (!candidate.foster_direction && resolved) return resolved;
+  // Asked once: a save that fails a check keeps her answer.
+  if (own.some((k) => k.id === ctx.askedKennelId)) return ctx.askedKennelId;
+  const pairingKennel = ctx.pairingsById.get(candidate.pairing_id)?.kennel_id;
+  const preset = own.find((k) => k.id === pairingKennel)?.id || resolved || own[0].id;
+  const picked = await selectModal({
+    title: 'Which kennel is this litter for?',
+    message: `Its puppies go on that kennel's waitlist and website${candidate.foster_direction ? ', so a foster litter can have its own list' : ''}.`,
+    label: 'Kennel',
+    options: own.sort((a, b) => String(a.kennel_name || '').localeCompare(String(b.kennel_name || '')))
+      .map((k) => ({ value: k.id, label: k.kennel_name })),
+    defaultValue: preset,
+    confirmLabel: 'Save litter'
+  });
+  ctx.askedKennelId = picked || null;
+  return picked || false;
+}
+
+// "Move to kennel…" (assets/litterMoveUI.js, loaded on use).
+async function moveToKennel(others) {
+  clearError();
+  const { moveLitterToKennel } = await import('../assets/litterMoveUI.js');
+  const l = ctx.original;
+  const moved = await moveLitterToKennel({
+    litter: l, others, kennelName: kennelLabel,
+    pairing: l.pairing_id ? ctx.pairingsById.get(l.pairing_id) : null
+  });
+  if (!moved) return;
+  await loadRefs();
+  ctx.original = await litterRepo.getById(l.id);
+  renderAll();
 }
 
 async function toggleArchive() {

@@ -6,7 +6,7 @@
 // never re-fetches a stale precached file on its own; only a CACHE_NAME change
 // (which changes these bytes, so the browser detects a new service worker,
 // installs it, and purges the old cache in `activate`) rolls it over.
-const CACHE_NAME = 'kennelos-pro-shell-v189';
+const CACHE_NAME = 'kennelos-pro-shell-v190';
 
 const PRECACHE_URLS = [
   './',
@@ -71,6 +71,7 @@ const PRECACHE_URLS = [
   'assets/guidedDogsUI.js',
   'assets/guidedPeopleUI.js',
   'assets/guidedFormUI.js',
+  'assets/guidedFosterUI.js',
   'assets/guidedLitterUI.js',
   'assets/guidedShareUI.js',
   'assets/importHelp.js',
@@ -220,12 +221,14 @@ const PRECACHE_URLS = [
   'data/kennelScope.js',
   'data/litterFinances.js',
   'data/kennelSetup.js',
+  'data/kennelSetupCopy.js',
   'data/kennelTree.js',
   'data/dogSearch.js',
   'data/findRecords.js',
   'data/guidedDogs.js',
   'data/guidedPeople.js',
   'data/guidedForm.js',
+  'data/guidedFoster.js',
   'data/contactSearch.js',
   'data/doNotSell.js',
   'data/doNotSellRepo.js',
@@ -235,6 +238,7 @@ const PRECACHE_URLS = [
   'data/studRules.js',
   'data/prepPups.js',
   'data/accountHealth.js',
+  'data/litterMove.js',
   'data/litterRepo.js',
   'data/nudges.js',
   'data/nudgeState.js',
@@ -246,6 +250,7 @@ const PRECACHE_URLS = [
   'data/discounts.js',
   'data/costCoverCalc.js',
   'assets/costCoverUI.js',
+  'assets/litterMoveUI.js',
   'data/pedigreeEdit.js',
   'data/pedigreeWalk.js',
   'data/pedigreeImport.js',

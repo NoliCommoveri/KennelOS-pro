@@ -113,6 +113,8 @@ export const PRO_ONLY_STANDALONE = [
   'assets/kelsApplicant.js',
   // Kels's "Add people" (pages/kels.js imports it on start, only with contacts).
   'assets/guidedPeopleUI.js',
+  // Kels's Set up a foster litter (outside dogs and contacts are Pro).
+  'assets/guidedFosterUI.js',
   // Kels's "Set up my application form" (pages/kels.js imports it on start, only
   // with the waitlist) and the fee step it shares with "Set up my waitlist".
   'assets/guidedFormUI.js', 'assets/waitlistFeeStep.js',

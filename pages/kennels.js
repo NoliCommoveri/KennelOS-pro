@@ -17,6 +17,9 @@ import { esc, confirmModal } from '../assets/ui.js';
 import { blockedDeleteNoteHtml } from '../assets/deleteBlockers.js';
 import { websiteLinkOffered } from '../data/kennelportApi.js';
 import { mountKennelCardImport, maybeOpenCardFromHash } from '../assets/kennelCardUI.js';
+import { editionFlags } from '../data/editionConfig.js';
+import { getMyKennelId } from '../data/settings.js';
+import { copyKennelSetup } from '../data/kennelSetupCopy.js';
 
 const listEl = document.getElementById('kennel-list');
 const portfolioEl = document.getElementById('kennel-portfolio');
@@ -222,7 +225,25 @@ function clearAddForm() {
   document.getElementById('k-location').value = '';
   document.getElementById('k-website').value = '';
   document.getElementById('k-own').checked = false;
+  document.getElementById('k-copy-wrap').hidden = true;
 }
+
+// "Start from the setup of" (guide §28.3): shown once "This is one of my own
+// kennels" is ticked and another own kennel exists (Pro: several own kennels).
+// Defaults to her main kennel, so a second kennel starts ready to run.
+async function refreshCopyChoice() {
+  const wrap = document.getElementById('k-copy-wrap');
+  const select = document.getElementById('k-copy-from');
+  const own = editionFlags.multiKennel && document.getElementById('k-own').checked
+    ? (await kennelRepo.getAll()).filter((k) => k.is_own_kennel && !k.is_archived)
+    : [];
+  wrap.hidden = own.length === 0;
+  if (!own.length) { select.innerHTML = ''; return; }
+  const preferred = own.find((k) => k.id === getMyKennelId()) || own[0];
+  select.innerHTML = own.map((k) => `<option value="${esc(k.id)}"${k.id === preferred.id ? ' selected' : ''}>${esc(k.kennel_name)}</option>`).join('')
+    + '<option value="">Nothing: set it up from scratch</option>';
+}
+document.getElementById('k-own').addEventListener('change', () => { refreshCopyChoice().catch((e) => showError(e.message || String(e))); });
 function closeAddForm() { addSection.hidden = true; clearAddForm(); clearError(); }
 
 document.getElementById('add-toggle').addEventListener('click', () => {
@@ -244,7 +265,10 @@ document.getElementById('k-add').addEventListener('click', async (e) => {
   const website = document.getElementById('k-website').value.trim();
   const is_own_kennel = document.getElementById('k-own').checked;
   try {
-    await kennelRepo.create({ kennel_name: name, prefix, location, website, is_own_kennel });
+    const copyFrom = is_own_kennel && !document.getElementById('k-copy-wrap').hidden
+      ? document.getElementById('k-copy-from').value : '';
+    const created = await kennelRepo.create({ kennel_name: name, prefix, location, website, is_own_kennel });
+    if (copyFrom) await copyKennelSetup(created.id, copyFrom);
     closeAddForm();
     render();
   } catch (e) {

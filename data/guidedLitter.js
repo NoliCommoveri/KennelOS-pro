@@ -356,7 +356,8 @@ export function stepsFor(draft, ctx = {}) {
   if (!ctx.linkedPairing && ctx.pairingOptions?.length) steps.push('match-pairing');
   if (!hasBreeding) steps.push('bred');
   const outside = (draft.newSire && !draft.newSire.mine) || ctx.sireIsOutside;
-  if (ctx.canStudService && outside && !ctx.hasStudService) steps.push('stud-service');
+  // A foster-in litter's stud deal is between the dogs' owners, not hers (guide §25).
+  if (ctx.canStudService && outside && !ctx.hasStudService && ctx.litter?.foster_direction !== 'foster_in') steps.push('stud-service');
   steps.push('born', 'count');
   // How they were delivered, unless the litter she picked already says.
   if (!ctx.litter?.delivery_type) steps.push('delivery');
