@@ -20,7 +20,7 @@
 // (an offer row, or a placement through one of its sales): moving it would take
 // their turns or their pup off their own list.
 
-const OWNED = new Set(['owned', 'co_owned']);
+const OWNED = new Set(['owned', 'co_owned', 'fostered']);
 
 // → { blocked: string|null, edits: { litters, dogs, pairings, sales, contracts, documents } }
 // each a list of record ids to give `toKennelId`.

@@ -25,7 +25,7 @@ import { websiteLinkOffered } from '../data/kennelportApi.js';
 import { getActiveKennelId, resolveKennelIdForWrite, SCOPED_OWNERSHIP } from '../data/kennelScope.js';
 import { renderDogScopeNotice } from '../assets/kennelScopeUI.js';
 import {
-  SEX, DOG_STATUS, DISPOSITION, OWNERSHIP_TYPE, PAIRING_TYPE, PAIRING_STATUS,
+  SEX, DOG_STATUS, DISPOSITION, OWNERSHIP_TYPE, ownershipOffered, PAIRING_TYPE, PAIRING_STATUS,
   REGISTRATION_TYPE, SALE_STATUS, STUD_SERVICE_DIRECTION, STUD_SERVICE_STATUS,
   LITTER_STATUS, LITTER_DELIVERY_TYPE, WHELPED_OR_LATER, EVENT_TYPES, descriptor, COI_METHOD_SUGGESTIONS, CONTRACT_TYPE, CONTRACT_STATUS,
   SHOW_ENTRY_STATUS, TITLE_TRACKS, PARENT_TESTS_SHOWN
@@ -309,7 +309,7 @@ function renderView() {
       ${row('Dam', dogLink(d.dam_id))}
       ${row('Litter', d.litter_id ? `<a href="litter.html?id=${encodeURIComponent(d.litter_id)}">${esc(litterLabel(d.litter_id) || 'View litter')}</a>` : '')}
       ${row('Breeder kennel', esc(kennelName(d.breeder_kennel_id)))}
-      ${d.pedigree_only ? '' : `${row('Ownership', fosterInCare(d) ? FOSTER_CARE_BADGE : badge(OWNERSHIP_TYPE, d.ownership_type))}
+      ${d.pedigree_only ? '' : `${row('Ownership', badge(OWNERSHIP_TYPE, d.ownership_type))}
       ${row('Owner', esc(contactName(d.owner_contact_id)))}
       ${row('Co-owners', coOwners)}
       ${d.ownership_type === 'co_owned' ? row('Lives with', d.lives_with_contact_id ? esc(contactName(d.lives_with_contact_id)) : 'You') : ''}
@@ -337,17 +337,6 @@ function otherRegistrationsHtml(list) {
 }
 
 // --- Rendering: edit form ------------------------------------------------
-// A pup from a foster-in litter (guide §25): someone else's, in her care to sell.
-// The app keeps it on Owned, which files it under the litter's kennel (that
-// kennel's waitlist, website and reports); the page says what that means so it
-// isn't switched to External, which would show it under every kennel.
-function fosterInCare(d) {
-  if (!editionFlags.fosterArrangement || d.ownership_type !== 'owned' || !d.litter_id) return false;
-  return ctx.littersById?.get(d.litter_id)?.foster_direction === 'foster_in';
-}
-const FOSTER_CARE_BADGE = '<span class="badge badge-amber">In your care (foster)</span>';
-const FOSTER_CARE_HINT = 'From a foster litter: leave this on Owned while the pup is in your care to sell. That keeps it on this litter\'s kennel, its waitlist and its website. The litter\'s foster partner is the owner.';
-
 function field(label, inner, { required = false, hint = '', wide = false } = {}) {
   return `<div class="field${wide ? ' field-wide' : ''}">
     <label>${esc(label)}${required ? ' <span class="req">*</span>' : ''}</label>
@@ -393,7 +382,7 @@ function renderEdit() {
       ${field('URL', `<input id="f-url" type="url" value="${esc(d.url || '')}" placeholder="https://…">`, { hint: 'A link to this dog\'s photos (an album, a gallery page).' })}
       ${editionFlags.waitlist ? field('Photos online', `<label class="check-inline"><input id="f-photos_online" type="checkbox"${d.photos_online ? ' checked' : ''}> Show the URL as a photos link on waitlist pages</label>`, { hint: 'Families see it as a parent of a litter (public list and family pages) and as a pup on their turn or their pick. Off until you tick it.' }) : ''}
       ${websiteLinkOffered() ? field('Your website', `<label class="check-inline"><input id="f-show_on_website" type="checkbox"${d.show_on_website ? ' checked' : ''}> Show on website</label><label class="check-inline"><input id="f-heats_online" type="checkbox"${d.heats_online ? ' checked' : ''}> Her coming heats may show (the month only)</label>`, { hint: 'This dog gets a page on your KennelPort website when you next press Update website (Settings). Heats are for a dam: each heat you log ahead shows as its month until a pairing takes its place.' }) : ''}
-      ${field('Ownership', `<select id="f-ownership_type">${vocabOptions(editionFlags.externalOwnership ? OWNERSHIP_TYPE : OWNERSHIP_TYPE.filter((o) => ['owned', 'co_owned'].includes(o.value)), d.ownership_type, 'Select…')}</select>`, { required: true, hint: fosterInCare(d) ? FOSTER_CARE_HINT : '' })}
+      ${field('Ownership', `<select id="f-ownership_type">${vocabOptions(ownershipOffered(editionFlags, ctx.original?.ownership_type), d.ownership_type, 'Select…')}</select>`, { required: true, hint: d.ownership_type === 'fostered' ? 'A pup from a foster litter, yours to sell. It goes on this litter\'s kennel, its waitlist and its website. The foster partner is the owner.' : '' })}
       ${field('Status', `<select id="f-status">${vocabOptions(editionFlags.fullDogStatuses ? DOG_STATUS : DOG_STATUS.filter((o) => ['puppy', 'active_breeding', 'retired_breeding', 'deceased'].includes(o.value)), d.status, 'Select…')}</select>`, { required: true })}
       ${d.status === 'puppy' ? field('Disposition', `<select id="f-disposition">${vocabOptions(DISPOSITION, d.disposition || 'undecided')}</select>`, { hint: 'Keeping this puppy or offering it? Drives the prospective-families view. Puppy-only — clears when Status moves past Puppy.' }) : ''}
       ${d.status === 'puppy' ? field('Intended registration', `<select id="f-intended_registration">${vocabOptions(REGISTRATION_TYPE, d.intended_registration || '', 'Not decided')}</select>`, { hint: 'Limited, Full, Co-own or None. Prefills a sale\'s registration (Full adds the litter\'s surcharge to the price)' + (editionFlags.waitlist ? ', and the waitlist only offers this pup to families whose purposes fit it. Leave as Not decided to offer it to everyone.' : '.') }) : ''}
@@ -401,7 +390,7 @@ function renderEdit() {
       ${field('Dam', `<select id="f-dam_id">${dogOptions(d.dam_id, ctx.original?.id, 'female')}</select>`)}
       ${field('Litter', `<select id="f-litter_id">${litterOptions(d.litter_id)}</select>`, { hint: 'The litter this dog was born into, if born in-house.' })}
       ${field('Breeder kennel', `<select id="f-breeder_kennel_id">${breederKennelOptions(d.breeder_kennel_id)}</select>`, { hint: 'The kennel that produced this dog — your own for an in-house litter, or an outside kennel for a dog you acquired.' })}
-      ${field('Owner', `<select id="f-owner_contact_id">${contactOptions(d.owner_contact_id)}</select>`, { hint: 'Required for external / leased-in dogs.' })}
+      ${field('Owner', `<select id="f-owner_contact_id">${contactOptions(d.owner_contact_id)}</select>`, { hint: 'Required for external / leased-in dogs. For a fostered pup, the foster partner.' })}
       ${field('Co-owners', `<select id="f-co_owner_contact_ids" multiple size="4">${coOptions}</select>`, { hint: 'Ctrl/Cmd-click to select multiple.' })}
       ${d.ownership_type === 'co_owned' ? field('Lives with', `<select id="f-lives_with_contact_id"><option value="">Me</option>${[...coSelected].map((id) => `<option value="${esc(id)}"${id === d.lives_with_contact_id ? ' selected' : ''}>${esc(contactName(id) || 'A co-owner')}</option>`).join('')}</select>`, {
         hint: websiteLinkOffered() ? 'Where this dog lives now. Living with a co-owner, it shows only under Co-owned on your website, with their kennel when you name it; living with you, like your own dogs.' : 'Where this dog lives now.'
@@ -467,9 +456,14 @@ function renderEdit() {
   // exactly one. Both are prefills only — never override a value already chosen.
   document.getElementById('f-ownership_type').addEventListener('change', (e) => {
     ctx.draft = readForm();
-    if (e.target.value === 'owned' && !ctx.draft.owner_contact_id) {
+    // Fostered: the owner is the litter's foster partner. Back to Owned from it: her.
+    const partner = ctx.littersById.get(ctx.draft.litter_id)?.foster_partner_contact_id || null;
+    if (e.target.value === 'owned' && (!ctx.draft.owner_contact_id || (partner && ctx.draft.owner_contact_id === partner))) {
       const myContactId = getMyContactId();
-      if (myContactId && ctx.contactsById.has(myContactId)) ctx.draft.owner_contact_id = myContactId;
+      ctx.draft.owner_contact_id = myContactId && ctx.contactsById.has(myContactId) ? myContactId : '';
+    }
+    if (e.target.value === 'fostered' && partner && (!ctx.draft.owner_contact_id || ctx.draft.owner_contact_id === getMyContactId())) {
+      ctx.draft.owner_contact_id = partner;
     }
     if (SCOPED_OWNERSHIP.has(e.target.value) && !ctx.draft.kennel_id) {
       const preferred = preferredOwnKennelId();
@@ -510,6 +504,11 @@ function renderEdit() {
       const { breederKennelFor } = await import('../data/puppyDefaults.js'); // load budget
       const bred = breederKennelFor(litter, dam);
       if (bred) ctx.draft.breeder_kennel_id = bred;
+    }
+    // A foster-in litter's pup is Fostered, its owner the foster partner (guide §25).
+    if (litter?.foster_direction === 'foster_in' && editionFlags.fosterArrangement && ['', 'owned'].includes(ctx.draft.ownership_type || '')) {
+      ctx.draft.ownership_type = 'fostered';
+      if (!ctx.draft.owner_contact_id || ctx.draft.owner_contact_id === getMyContactId()) ctx.draft.owner_contact_id = litter.foster_partner_contact_id || '';
     }
     renderEdit();
   });
@@ -1684,7 +1683,7 @@ async function renderSalesSection() {
   if (ctx.mode !== 'view' || !ctx.original) { els.sales.innerHTML = ''; return; }
   const d = ctx.original;
   const sales = await saleRepo.getByDog(d.id);
-  if (!sales.length && !['owned', 'co_owned'].includes(d.ownership_type)) { els.sales.innerHTML = ''; return; }
+  if (!sales.length && !['owned', 'co_owned', 'fostered'].includes(d.ownership_type)) { els.sales.innerHTML = ''; return; }
 
   sales.sort((a, b) => (b.sale_date || b.created_at || '').localeCompare(a.sale_date || a.created_at || ''));
   const rowsHtml = sales.length

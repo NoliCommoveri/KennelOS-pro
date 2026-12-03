@@ -562,13 +562,13 @@ export async function seedSampleData() {
   const bramblePup = await dogRepo.create({
     call_name: 'Bramble', sex: 'male', breed: BREED,
     date_of_birth: daysFromToday(-56), sire_id: gunnar.id, dam_id: marigold.id, litter_id: fosterLitter.id,
-    ownership_type: 'owned', status: 'puppy', disposition: 'available', kennel_id: thornfield.id,
+    ownership_type: 'fostered', owner_contact_id: dana.id, status: 'puppy', disposition: 'available', kennel_id: thornfield.id,
     breeder_kennel_id: meadowRidge.id
   });
   const sorrelPup = await dogRepo.create({
     call_name: 'Sorrel', sex: 'female', breed: BREED,
     date_of_birth: daysFromToday(-56), sire_id: gunnar.id, dam_id: marigold.id, litter_id: fosterLitter.id,
-    ownership_type: 'owned', status: 'puppy', disposition: 'available', kennel_id: thornfield.id,
+    ownership_type: 'fostered', owner_contact_id: dana.id, status: 'puppy', disposition: 'available', kennel_id: thornfield.id,
     breeder_kennel_id: meadowRidge.id
   });
   manifest.dogs.push(marigold.id, bramblePup.id, sorrelPup.id);

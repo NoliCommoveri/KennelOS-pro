@@ -150,7 +150,7 @@ export function pupParentFix(pup, litter) {
 
 // --- Dogs ------------------------------------------------------------------------
 
-const MINE = ['owned', 'co_owned', 'leased_in'];
+const MINE = ['owned', 'co_owned', 'fostered', 'leased_in'];
 
 // Her own dogs (not from one of her litters) with a blank sire or dam. Pups in a
 // litter are pupParentFindings' job; outside and pedigree-only dogs aren't asked
@@ -266,16 +266,17 @@ export function pupPlacedFindings(dogs, sales) {
 export function pupNoPlanFindings(dogs, sales) {
   const live = new Set(sales.filter((s) => !s.is_archived && s.status && !RELEASED_SALE_STATUSES.includes(s.status)).map((s) => s.dog_id));
   return dogs
-    .filter((d) => !d.is_archived && d.status === 'puppy' && d.ownership_type === 'owned' && blank(d.disposition) && !live.has(d.id))
+    .filter((d) => !d.is_archived && d.status === 'puppy' && ['owned', 'fostered'].includes(d.ownership_type) && blank(d.disposition) && !live.has(d.id))
     .map((d) => ({ key: `noplan:${d.id}`, kind: 'pup-no-plan', dog: d }));
 }
 
-// A dog whose sale is Delivered but who is still on her roster as hers (owned).
+// A dog whose sale is Delivered but who is still on her roster as hers (owned, or a
+// fostered pup).
 // Co-owned dogs are left alone: keeping a share is a normal way to sell.
 export function deliveredOwnedFindings(dogs, sales) {
   const out = [];
   for (const d of dogs) {
-    if (d.is_archived || d.ownership_type !== 'owned') continue;
+    if (d.is_archived || !['owned', 'fostered'].includes(d.ownership_type)) continue;
     const sale = sales.filter((s) => !s.is_archived && s.dog_id === d.id && s.status === 'delivered')
       .sort((a, b) => String(b.sale_date || b.updated_at || '').localeCompare(String(a.sale_date || a.updated_at || '')))[0];
     if (!sale) continue;

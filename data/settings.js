@@ -43,6 +43,7 @@ const KEYS = {
   kelsNoPromote: 'kennelOS.kelsNoPromote',
   meetKelsPending: 'kennelOS.meetKelsPending',
   studTripsMigrated: 'kennelOS.studTripsMigrated',
+  fosteredPupsMigrated: 'kennelOS.fosteredPupsMigrated',
   dataChangedAt: 'kennelOS.dataChangedAt',
   navKennels: 'kennelOS.navKennels',
   websiteStrip: 'kennelOS.websiteStrip',
@@ -531,6 +532,16 @@ export function getStudTripsMigrated() {
 
 export function markStudTripsMigrated() {
   localStorage.setItem(KEYS.studTripsMigrated, '1');
+}
+
+// Fostered-pups flag — set once this device's foster-in puppies saved as Owned have
+// been made Fostered (data/fosteredPups.js). Cleared by Reset App.
+export function getFosteredPupsMigrated() {
+  return localStorage.getItem(KEYS.fosteredPupsMigrated) === '1';
+}
+
+export function markFosteredPupsMigrated() {
+  localStorage.setItem(KEYS.fosteredPupsMigrated, '1');
 }
 
 // --- Guided tour (first-run wizard) -----------------------------------------

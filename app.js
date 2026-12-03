@@ -8,7 +8,7 @@ import {
   db, requestPersistentStorage, isDbUpgradeBlocked,
   DB_BLOCKED_EVENT, DB_READY_EVENT, DB_VERSIONCHANGE_EVENT
 } from './data/db.js';
-import { wasPersistRequested, markPersistRequested, getGuidedLitterDraft, getGuidedDogsDraft, getGuidedPeopleDraft, getGuidedFormDraft, getCloudSession, getWebsiteStripCache, getWebsiteLaterFor, getCachedCloudNotices, CLOUD_DATA_CHANGED_EVENT } from './data/settings.js';
+import { wasPersistRequested, markPersistRequested, getGuidedLitterDraft, getGuidedDogsDraft, getGuidedPeopleDraft, getGuidedFormDraft, getCloudSession, getWebsiteStripCache, getWebsiteLaterFor, getCachedCloudNotices, getFosteredPupsMigrated, CLOUD_DATA_CHANGED_EVENT } from './data/settings.js';
 import { renderAssistButton } from './assets/kelsChat.js';
 import { expenseRepo } from './data/expenseRepo.js';
 import { studServiceRepo } from './data/studServiceRepo.js';
@@ -284,6 +284,10 @@ async function boot() {
   expenseRepo.migrateEventCosts().catch(() => { /* non-fatal */ });
   // Stud trips → boarding events, and pre-"who travels" directions (studServiceRepo).
   studServiceRepo.migrateStudTrips().catch(() => { /* non-fatal */ });
+  // Foster-in pups saved as Owned before Fostered existed become Fostered, once.
+  if (editionFlags.fosterArrangement && !isReadOnly() && !getFosteredPupsMigrated()) {
+    import('./data/fosteredPups.js').then((m) => m.migrateFosteredPups()).catch(moduleFailed);
+  }
   renderSampleBanner();
   renderWizardMenuEntry();
   runWizardStep();

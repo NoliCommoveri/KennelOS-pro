@@ -283,7 +283,7 @@ async function loadHub(k) {
   // The roster is the dogs this kennel OWNS. An external/leased dog carries
   // somebody else's kennel (or none) and belongs to no roster of ours — the same
   // rule that makes it scope-transparent everywhere else (spec §3.1a).
-  const roster = dogs.filter((d) => ['owned', 'co_owned'].includes(d.ownership_type) && mine(d));
+  const roster = dogs.filter((d) => ['owned', 'co_owned', 'fostered'].includes(d.ownership_type) && mine(d));
   const kLitters = litters.filter(mine);
   const kSales = sales.filter(mine);
 
@@ -1277,7 +1277,7 @@ function testsCard(k) {
 // Never removes a test the breeder pruned from an individual dog; adding an
 // already-present token is a no-op.
 function applyToDogsPanel() {
-  const eligible = allDogs.filter((d) => ['owned', 'co_owned'].includes(d.ownership_type));
+  const eligible = allDogs.filter((d) => ['owned', 'co_owned', 'fostered'].includes(d.ownership_type));
   if (!eligible.length) return `<p class="faint" style="margin-top:8px;">No owned/co-owned dogs to apply to.</p>`;
   const rows = eligible.map((d) => `
     <label class="check-inline" style="display:block; margin:4px 0;">

@@ -127,7 +127,7 @@ async function renderPortfolio(kennels) {
   ]);
   const year = String(new Date().getFullYear());
   const countsFor = (k) => ({
-    dogs: dogs.filter((d) => ['owned', 'co_owned'].includes(d.ownership_type) && d.kennel_id === k.id).length,
+    dogs: dogs.filter((d) => ['owned', 'co_owned', 'fostered'].includes(d.ownership_type) && d.kennel_id === k.id).length,
     litters: litters.filter((l) => l.kennel_id === k.id && LIVE_LITTER_STATUSES.includes(l.status)).length,
     sales: sales.filter((s) => s.kennel_id === k.id && (s.sale_date || '').startsWith(year)).length
   });

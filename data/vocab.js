@@ -16,10 +16,21 @@ export const SEX = [
 export const OWNERSHIP_TYPE = [
   { value: 'owned',      label: 'Owned',      badge: 'badge-green' },
   { value: 'co_owned',   label: 'Co-owned',   badge: 'badge-green' },
+  // A pup from a foster-in litter, in her care to sell; the owner is the foster partner
+  // (guide §25). Filed and offered like Owned (scopePredicates.SCOPED_OWNERSHIP).
+  { value: 'fostered',   label: 'Fostered',   badge: 'badge-amber' },
   { value: 'external',   label: 'External',   badge: 'badge-gray' },
   { value: 'leased_in',  label: 'Leased in',  badge: 'badge-amber' },
   { value: 'leased_out', label: 'Leased out', badge: 'badge-amber' }
 ];
+
+// The ownerships an edition's dog form and filters offer: Owned and Co-owned everywhere;
+// External, Leased in and Leased out with externalOwnership; Fostered with
+// fosterArrangement. A dog's current value always stays offered.
+export function ownershipOffered(flags = editionFlags, current = null) {
+  return OWNERSHIP_TYPE.filter((o) => o.value === current || (o.value === 'fostered' ? flags.fosterArrangement
+    : flags.externalOwnership || ['owned', 'co_owned'].includes(o.value)));
+}
 
 export const DOG_STATUS = [
   { value: 'puppy',              label: 'Puppy',              badge: 'badge-blue' },

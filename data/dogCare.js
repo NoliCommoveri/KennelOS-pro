@@ -26,7 +26,7 @@ export const breedingDogs = (dogs, sex = null) => (dogs || [])
 // Check in on my dogs, Log events for several dogs, Today's reminders) ever looks at:
 // owned, co-owned, leased in or leased out (never External), and never an
 // External reference, Deceased or Pet home dog, archived or pedigree-only.
-export const CARE_OWNERSHIP = Object.freeze(['owned', 'co_owned', 'leased_in', 'leased_out']);
+export const CARE_OWNERSHIP = Object.freeze(['owned', 'co_owned', 'fostered', 'leased_in', 'leased_out']);
 export const NOT_CARE_STATUSES = Object.freeze(['external_reference', 'deceased', 'pet_home']);
 export const isCareDog = (d) => Boolean(d) && !d.is_archived && !d.pedigree_only
   && CARE_OWNERSHIP.includes(d.ownership_type) && !NOT_CARE_STATUSES.includes(d.status);

@@ -864,6 +864,10 @@ async function doSave() {
     const before = ctx.original;
     const saved = await litterRepo.update(ctx.original.id, candidate);
     await maybeMovePups(before, saved);
+    // Its pups follow its foster arrangement: Fostered while foster-in (data/fosteredPups.js).
+    if (editionFlags.fosterArrangement && (before.foster_direction === 'foster_in' || saved.foster_direction === 'foster_in')) {
+      await (await import('../data/fosteredPups.js')).syncLitterPups(before, saved);
+    }
     ctx.original = saved;
     ctx.mode = 'view';
     await loadRefs();

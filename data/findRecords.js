@@ -37,7 +37,7 @@ const byRecord = (events, type) => {
   return m;
 };
 
-const OURS = new Set(['owned', 'co_owned', 'leased_in']);
+const OURS = new Set(['owned', 'co_owned', 'fostered', 'leased_in']);
 
 export function dogCandidates(dogs, { events = [], kennelsById = new Map(), flags = {} } = {}) {
   const evs = byRecord(events, 'dog');

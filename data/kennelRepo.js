@@ -24,7 +24,7 @@ const OWN_KENNEL_HOLDS = [
 export async function ownKennelHolds(id) {
   const holds = [];
   const dogs = await db.dogs.where('kennel_id').equals(id).toArray();
-  const owned = dogs.filter((d) => d.ownership_type === 'owned' || d.ownership_type === 'co_owned').length;
+  const owned = dogs.filter((d) => ['owned', 'co_owned', 'fostered'].includes(d.ownership_type)).length;
   if (owned) holds.push({ label: 'dog', count: owned });
   for (const [table, label] of OWN_KENNEL_HOLDS) {
     if (!db[table]) continue;
@@ -99,7 +99,7 @@ const testKey = (s) => String(s ?? '').trim().toLowerCase();
 // Owned / co-owned dogs only, never outside ones. Pure: `kennels` is every
 // kennel (the Dog page's new dog, and Kels's Add dogs).
 export function seedTestsKennel(candidate, kennels) {
-  if (!['owned', 'co_owned'].includes(candidate?.ownership_type)) return null;
+  if (!['owned', 'co_owned', 'fostered'].includes(candidate?.ownership_type)) return null;
   if (candidate.kennel_id) return kennels.find((k) => k.id === candidate.kennel_id) || null;
   const owned = kennels.filter((k) => k.is_own_kennel && !k.is_archived);
   return owned.length === 1 ? owned[0] : null;

@@ -20,7 +20,7 @@
 // therefore carry a required, own-kennel `kennel_id` (spec §3.1a). An external /
 // leased-in dog's kennel_id points at somebody else's kennel (or nothing), so it
 // is neither required nor a scope.
-export const SCOPED_OWNERSHIP = new Set(['owned', 'co_owned']);
+export const SCOPED_OWNERSHIP = new Set(['owned', 'co_owned', 'fostered']);
 
 export function isOwnedByUser(dog) {
   return !!dog && SCOPED_OWNERSHIP.has(dog.ownership_type);

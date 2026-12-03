@@ -17,6 +17,13 @@ export function breederKennelFor(litter, dam) {
   return litter?.foster_direction === 'foster_in' ? dam.kennel_id : null;
 }
 
+// A pup of a foster-in litter is Fostered (guide §25): in her care to sell, filed and
+// offered like Owned, its owner the litter's foster partner. Null for any other litter.
+export function fosterOwnership(litter) {
+  if (litter?.foster_direction !== 'foster_in') return null;
+  return { ownership_type: 'fostered', owner_contact_id: litter.foster_partner_contact_id || null };
+}
+
 export function baseFromLitter(litter, dam) {
   return {
     litter_id: litter.id,
@@ -26,8 +33,9 @@ export function baseFromLitter(litter, dam) {
     date_of_birth: (litter.whelp_date && litter.whelp_date <= todayYMD()) ? litter.whelp_date : '',
     status: 'puppy',
     ownership_type: 'owned',
+    ...fosterOwnership(litter),
     breeder_kennel_id: breederKennelFor(litter, dam),
-    // Kennel scope (Multi-Kennel Spec §6): the pup is ours, so it is filed under
+    // Kennel scope (Multi-Kennel Spec §6): the pup is ours (or fostered), so it is filed under
     // the LITTER's kennel, not the dam's (on foster-in that's somebody else's).
     kennel_id: litter.kennel_id || null
   };

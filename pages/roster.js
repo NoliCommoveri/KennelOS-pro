@@ -6,7 +6,7 @@ import { contactRepo } from '../data/contactRepo.js';
 import { createReportView } from '../assets/reportView.js';
 import { dogInScope } from '../data/kennelScope.js';
 import { fmtDate } from '../assets/ui.js';
-import { descriptor, SEX, DOG_STATUS, OWNERSHIP_TYPE } from '../data/vocab.js';
+import { descriptor, SEX, DOG_STATUS, OWNERSHIP_TYPE, ownershipOffered } from '../data/vocab.js';
 
 async function init() {
   const [contacts, breeds] = await Promise.all([
@@ -30,7 +30,7 @@ async function init() {
     filters: [
       { id: 'status', label: 'Status', options: DOG_STATUS, match: (d, v) => d.status === v },
       { id: 'sex', label: 'Sex', options: SEX, match: (d, v) => d.sex === v },
-      { id: 'ownership', label: 'Ownership', options: OWNERSHIP_TYPE, match: (d, v) => d.ownership_type === v },
+      { id: 'ownership', label: 'Ownership', options: ownershipOffered(), match: (d, v) => d.ownership_type === v },
       { id: 'breed', label: 'Breed', options: breeds.map((b) => ({ value: b, label: b })), match: (d, v) => d.breed === v }
     ],
     kpis: (rows) => [

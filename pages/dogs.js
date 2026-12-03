@@ -7,7 +7,7 @@ import { createListView } from '../assets/listView.js';
 import { dogInScope } from '../data/kennelScope.js';
 import { badge, fmtDate, esc, param, wireActionMenu } from '../assets/ui.js';
 import { websiteLinkOffered } from '../data/kennelportApi.js';
-import { descriptor, SEX, DOG_STATUS, DISPOSITION, OWNERSHIP_TYPE, EVENT_TYPES, COLLAR_COLOR, dogListOrder, dogStatusOrder, dogSexOrder } from '../data/vocab.js';
+import { descriptor, SEX, DOG_STATUS, DISPOSITION, OWNERSHIP_TYPE, ownershipOffered, EVENT_TYPES, COLLAR_COLOR, dogListOrder, dogStatusOrder, dogSexOrder } from '../data/vocab.js';
 import { eventRepo } from '../data/eventRepo.js';
 import { openEventForm } from '../assets/eventForm.js';
 import { breedingDogs, homeDogs, preventativeGaps } from '../data/dogCare.js';
@@ -116,7 +116,7 @@ async function init() {
       // `?disposition=available` starts on it (Kels links there for "available puppies").
       { id: 'disposition', label: 'Disposition', options: DISPOSITION, initial: param('disposition'), match: (d, v) => (d.disposition || 'undecided') === v },
       { id: 'sex', label: 'Sex', options: SEX, match: (d, v) => d.sex === v },
-      { id: 'ownership', label: 'Ownership', options: OWNERSHIP_TYPE, match: (d, v) => d.ownership_type === v },
+      { id: 'ownership', label: 'Ownership', options: ownershipOffered(), match: (d, v) => d.ownership_type === v },
       { id: 'breed', label: 'Breed', options: breeds.map((b) => ({ value: b, label: b })), match: (d, v) => d.breed === v }
     ],
     // Call name, Sex, Status, and Website stay visible at every width;
