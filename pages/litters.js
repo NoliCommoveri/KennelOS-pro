@@ -30,8 +30,11 @@ async function init() {
   const years = [...new Set(litters.map((l) => (l.whelp_date || '').slice(0, 4)).filter(Boolean))]
     .sort().reverse().map((y) => ({ value: y, label: y }));
 
+  // Newest first: by its whelp date (an expected litter's is its due date), then the newest added.
+  const when = (l) => l.whelp_date || (l.created_at || '').slice(0, 10);
   createListView({
     mount,
+    sort: (a, b) => when(b).localeCompare(when(a)) || (b.created_at || '').localeCompare(a.created_at || ''),
     // Active-kennel scope (Multi-Kennel Scope Spec §7). A litter carries its own
     // stamped kennel_id — a foster-in litter out of an external dam is filed under
     // the kennel raising it, not the dam's — so the plain predicate is right here.

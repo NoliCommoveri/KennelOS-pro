@@ -1656,7 +1656,9 @@ async function renderPairingsSection() {
   // Hide the panel entirely for non-breeding dogs that have no pairings.
   if (!pairings.length && !BREEDING_STATUSES.includes(d.status)) { els.pairings.innerHTML = ''; return; }
 
-  pairings.sort((a, b) => (b.planned_date || '').localeCompare(a.planned_date || ''));
+  // Newest first: last breeding, else planned date, else due date, then the newest added.
+  const when = (p) => p.last_observed_date || p.planned_date || p.expected_due_date || (p.created_at || '').slice(0, 10);
+  pairings.sort((a, b) => when(b).localeCompare(when(a)) || (b.created_at || '').localeCompare(a.created_at || ''));
 
   const rowsHtml = pairings.length
     ? `<ul class="linked-list" style="margin:14px 0 0; padding:0; list-style:none;">` + pairings.map((p) => {
@@ -1768,7 +1770,10 @@ async function renderLittersSection() {
   if (!els.litters) return;
   if (ctx.mode !== 'view' || !ctx.original) { els.litters.innerHTML = ''; return; }
   const d = ctx.original;
-  const litters = ctx.allLitters.filter((l) => l.sire_id === d.id || l.dam_id === d.id);
+  // Newest first: whelp date (an expected litter's is its due date), then the newest added.
+  const when = (l) => l.whelp_date || (l.created_at || '').slice(0, 10);
+  const litters = ctx.allLitters.filter((l) => l.sire_id === d.id || l.dam_id === d.id)
+    .sort((a, b) => when(b).localeCompare(when(a)) || (b.created_at || '').localeCompare(a.created_at || ''));
 
   const rowsHtml = litters.length
     ? `<ul class="linked-list" style="margin:14px 0 0; padding:0; list-style:none;">` + litters.map((l) => {

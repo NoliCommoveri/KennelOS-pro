@@ -7,7 +7,7 @@
 // form, cut to size and to the question's choices; preferences only take values
 // from the vocab (a breed only one of hers); everything else is dropped.
 import { WAITLIST_PREF_SEX, WAITLIST_READY_TIMING, cleanPurposes } from './vocab.js';
-import { isAnswerQuestion, snapshotQuestions } from './waitlistForm.js';
+import { isAnswerQuestion, snapshotQuestions, dropHiddenAnswers } from './waitlistForm.js';
 import { resolveBreed } from './waitlistRules.js';
 
 export const ANSWER_LIMITS = { short: 500, long: 10000, choices: 50, choice: 200, colors: 10, color: 60 };
@@ -64,10 +64,14 @@ export function arrivalDate(iso, timeZone) {
 export function applicationToEntry(item, opened, { kennel, form, breeds = [] }) {
   const answers = (opened && typeof opened.answers === 'object' && !Array.isArray(opened.answers)) ? opened.answers : {};
   const prefs = (opened && typeof opened.prefs === 'object' && !Array.isArray(opened.prefs)) ? opened.prefs : {};
-  const application = {};
+  let application = {};
   for (const q of form.filter(isAnswerQuestion)) {
     if (Object.prototype.hasOwnProperty.call(answers, q.id)) application[q.id] = cleanAnswer(q, answers[q.id]);
   }
+  // An answer to a question their answers don't ask (show_if) is dropped: a page that
+  // didn't hide it (an older website) can't put a breeding agreement on a pet family.
+  const purposes = Array.isArray(prefs.pref_purposes) ? cleanPurposes(prefs.pref_purposes) : [];
+  application = dropHiddenAnswers(form, application, { pref_purposes: purposes });
   // Name and email are what the server held and emailed; the sealed ones must agree.
   application.name = str(application.name || item.name, ANSWER_LIMITS.short) || str(item.name, ANSWER_LIMITS.short);
   application.email = str(item.email, 254).toLowerCase();
@@ -85,7 +89,7 @@ export function applicationToEntry(item, opened, { kennel, form, breeds = [] }) 
     application_questions: snapshotQuestions(form),
     pref_sex: oneOf(prefs.pref_sex, WAITLIST_PREF_SEX, 'any'),
     pref_breed: breed || '',
-    pref_purposes: Array.isArray(prefs.pref_purposes) ? cleanPurposes(prefs.pref_purposes) : [],
+    pref_purposes: purposes,
     pref_colors: colors,
     ready_timing: oneOf(prefs.ready_timing, WAITLIST_READY_TIMING, null),
     listen_mode: 'all',

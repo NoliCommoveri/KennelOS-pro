@@ -5,12 +5,16 @@
 // in the chat), so a family typed in either place is asked and read the same way.
 // Pro-only (proPages.js), like both callers.
 //
+// A question asked only for some answers (show_if) carries data-showif-q="<id>" on
+// its field; wireConditions shows and hides it as the answers change, and
+// readAnswers drops what it holds while it's hidden.
+//
 // Answers carry data-answer="<question id>" (checkboxes data-answer-cb) so reading
 // never depends on element ids built from her question ids; the preference fields
 // keep fixed ids (f-pref_*), since their answers live on the entry's pref_* fields.
 // Every read is scoped to the `root` element the fields were rendered into.
 import { resolveBreed } from '../data/waitlistRules.js';
-import { answerText, isAnswerQuestion, matchingPrefKeys, MATCHING_NOTICE, READY_TIMING_LABEL } from '../data/waitlistForm.js';
+import { answerText, isAnswerQuestion, matchingPrefKeys, MATCHING_NOTICE, READY_TIMING_LABEL, shownQuestionIds, dropHiddenAnswers, showIfText } from '../data/waitlistForm.js';
 import { WAITLIST_PREF_SEX, WAITLIST_READY_TIMING, PLACEMENT_PURPOSE, cleanPurposes } from '../data/vocab.js';
 import { esc } from './ui.js';
 
@@ -18,10 +22,12 @@ const options = (vocab, current, blankLabel) =>
   (blankLabel != null ? `<option value="">${esc(blankLabel)}</option>` : '') +
   vocab.map((o) => `<option value="${esc(o.value)}"${o.value === current ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
 
-// One application answer as a form field, by her question's answer type.
-export function answerField(q, value) {
+// One application answer as a form field, by her question's answer type. `form`
+// (the whole form) names the question a conditional one depends on, in its hint.
+export function answerField(q, value, { form = [] } = {}) {
   const req = q.key === 'name' ? ' <span class="req">*</span>' : '';
-  const help = q.help ? `<span class="field-hint">${esc(q.help)}</span>` : '';
+  const cond = q.show_if ? showIfText(q, form) : '';
+  const help = (q.help ? `<span class="field-hint">${esc(q.help)}</span>` : '') + (cond ? `<span class="field-hint">${esc(cond)}</span>` : '');
   const attr = `data-answer="${esc(q.id)}" aria-label="${esc(q.label)}"`;
   const v = value ?? '';
   let input;
@@ -46,7 +52,21 @@ export function answerField(q, value) {
     const type = { number: 'number', date: 'date', email: 'email' }[q.type] || 'text';
     input = `<input ${attr} type="${type}" value="${esc(v)}">`;
   }
-  return `<div class="field${wide ? ' field-wide' : ''}"><label>${esc(q.label)}${req}</label>${input}${help}</div>`;
+  const showIf = q.show_if ? ` data-showif-q="${esc(q.id)}"` : '';
+  return `<div class="field${wide ? ' field-wide' : ''}"${showIf}><label>${esc(q.label)}${req}</label>${input}${help}</div>`;
+}
+
+// Show and hide the conditional questions in `root` as its answers change (her
+// Looking for ticks, and the yes/no and choice answers they depend on). `questions`
+// are the questions drawn there. Safe to call on a root with none.
+export function wireConditions(root, questions) {
+  if (!(questions || []).some((q) => q.show_if)) return;
+  const update = () => {
+    const shown = shownQuestionIds(questions, readAnswers(root, questions, {}, { keepHidden: true }), readPrefs(root));
+    root.querySelectorAll('[data-showif-q]').forEach((el) => { el.hidden = !shown.has(el.dataset.showifQ); });
+  };
+  root.addEventListener('change', update);
+  update();
 }
 
 // The preference fields. `label` is her wording on the application; `breeds` the
@@ -105,13 +125,15 @@ export function applicationFields({ form, config, breeds, entry = {} }) {
         <strong>${esc(q.label)}</strong><p style="margin:6px 0 0;white-space:pre-line;">${esc(q.help)}</p>
         <span class="field-hint">Every applicant is told this. Make sure this family has heard it.</span></div></div>${privateField(entry)}`;
     }
-    return answerField(q, app[q.id]);
+    return answerField(q, app[q.id], { form });
   }).join('');
 }
 
 // The answers typed into `root` for `questions` (only answer questions are read),
-// over `application` (what was there before).
-export function readAnswers(root, questions, application = {}) {
+// over `application` (what was there before). An answer to a question that's
+// hidden now (not asked, by Looking for and the rest) is dropped, unless
+// `keepHidden`; only where Looking for is drawn, so it's known.
+export function readAnswers(root, questions, application = {}, { keepHidden = false } = {}) {
   const out = { ...application };
   for (const q of questions) {
     if (!isAnswerQuestion(q)) continue;
@@ -124,7 +146,8 @@ export function readAnswers(root, questions, application = {}) {
     if (!el) continue;
     out[q.id] = q.type === 'long_text' ? el.value : el.value.trim();
   }
-  return out;
+  if (keepHidden || !root.querySelector('[data-purpose]')) return out;
+  return dropHiddenAnswers(questions, out, readPrefs(root));
 }
 
 // The preference fields and "list privately" typed into `root`. Only fields that

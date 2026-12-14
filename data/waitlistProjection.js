@@ -396,7 +396,9 @@ function formSection(kennel, config, formKey, dogs) {
     public_key: formKey.public_key,
     questions: formQuestions(config).map((q) => ({
       id: q.id, ...(q.key ? { key: q.key } : {}), label: q.label, type: q.type, required: Boolean(q.required),
-      help: q.help || '', options: [...(q.options || [])], ...(q.link ? { link: q.link } : {})
+      help: q.help || '', options: [...(q.options || [])], ...(q.link ? { link: q.link } : {}),
+      // Asked only when an earlier answer is one of these (waitlistForm.js show_if).
+      ...(q.show_if ? { show_if: { question: q.show_if.question, any_of: [...q.show_if.any_of] } } : {})
     })),
     faq: formFaq(config).map((x) => ({ id: x.id, question: x.question, answer: x.answer })),
     breeds: kennelBreeds(kennel, dogs),

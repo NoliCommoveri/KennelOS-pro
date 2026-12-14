@@ -13,7 +13,7 @@ import { waitlistProgramRepo } from '../data/waitlistProgramRepo.js';
 import { dogRepo } from '../data/dogRepo.js';
 import { waitlistConfig, kennelBreeds, feeForEntry, isFeeWaived } from '../data/waitlistRules.js';
 import { formQuestions, snapshotQuestions, isAnswerQuestion, missingRequired } from '../data/waitlistForm.js';
-import { applicationFields, readAnswers, readPrefs } from './waitlistApplicationForm.js';
+import { applicationFields, readAnswers, readPrefs, wireConditions } from './waitlistApplicationForm.js';
 import { newCredit } from '../data/receivedCredits.js';
 import { doNotSellRepo } from '../data/doNotSellRepo.js';
 import { entryDoNotSellMatches, doNotSellWarning } from '../data/doNotSell.js';
@@ -58,11 +58,12 @@ export async function askApplicant(chat, { kennel, contact = null, title = null 
       ${field('Your notes', '<textarea id="ka-notes" rows="2"></textarea>')}</div>`,
     submitLabel: 'Add the family',
     cancelLabel: 'Not now',
+    wire: (root) => wireConditions(root, form),
     submit: async (root) => {
       const questions = form.filter(isAnswerQuestion);
       const application = readAnswers(root, questions);
       const prefs = readPrefs(root);
-      const missing = missingRequired(questions, application);
+      const missing = missingRequired(questions, application, { prefs });
       if (!prefs.ready_timing) missing.push(form.find((q) => q.key === 'ready_timing')?.label || 'Ready to buy');
       if (missing.length) return `Please fill in: ${missing.map((m) => m.replace(/[?.!:]+$/, '')).join(', ')}.`;
       const dns = doNotSellWarning(entryDoNotSellMatches({ application, contact_id: contact?.id || null }, doNotSell));

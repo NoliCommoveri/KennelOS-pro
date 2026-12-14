@@ -28,8 +28,11 @@ async function init() {
     .map((id) => ({ value: id, label: dogName(id) || '(unknown)' }))
     .sort((a, b) => a.label.localeCompare(b.label));
 
+  // Newest first: by its last breeding, else its planned date, else its due date, then the newest added.
+  const when = (p) => p.last_observed_date || p.planned_date || p.expected_due_date || (p.created_at || '').slice(0, 10);
   createListView({
     mount,
+    sort: (a, b) => when(b).localeCompare(when(a)) || (b.created_at || '').localeCompare(a.created_at || ''),
     // Active-kennel scope (Multi-Kennel Scope Spec §7) — a pairing carries its own
     // stamped kennel_id. Note the sire/dam FILTER options above still list every
     // dog used across pairings, including the other kennel's: filtering the option

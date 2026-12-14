@@ -15,6 +15,10 @@
 //    (phone, city/state, household…) are ordinary questions whose ids happen to be
 //    the old application keys, so W1 entries and contact creation keep working.
 //
+// A question of hers may show only when an earlier question is answered a certain
+// way (`show_if`, below): her "Looking for" question, or a choice / yes-no question
+// of her own. A family that isn't asked it never has to answer it.
+//
 // Answers live in `entry.application`, keyed by question id. Each entry also keeps
 // `application_questions`, a copy of the wording it was answered under, so editing
 // or deleting a question later never scrambles an old application.
@@ -22,6 +26,7 @@
 // Her wording, kept as given (decided 2026-10-06). Default text for the locked
 // notice; she can edit it but not remove it.
 import { cleanProgramLink } from './programSuggest.js';
+import { PLACEMENT_PURPOSE, cleanPurposes } from './vocab.js';
 
 export const PUBLIC_LIST_NOTICE = 'Please note that to ensures transparency and give our applicants peace of mind that their position in line is being honored, our waitlist is publicly available for viewing by prospective and waiting families. Your contact information will never be displayed, but some data like first name and gender preference will appear on the public list once you are added.';
 
@@ -169,6 +174,8 @@ export function formQuestions(config) {
     if (locked && locked.type === 'notice' && !clean(item.help)) item.help = PUBLIC_LIST_NOTICE;
     if (!locked && isChoice(item)) item.options = (Array.isArray(raw.options) ? raw.options : []).map(clean).filter(Boolean);
     if (raw.source_header) item.source_header = clean(raw.source_header);
+    // Checked against the finished order below, once every locked question is in.
+    if (!locked && raw.show_if) item.show_if = raw.show_if;
     // Her link from this question to one of her programs (programSuggest.js).
     if (!locked && raw.program_link) {
       const link = cleanProgramLink(item, raw.program_link);
@@ -191,6 +198,11 @@ export function formQuestions(config) {
     if (at >= 0) out[at] = { ...LOCATION_LOCK, label: out[at].label || LOCATION_LOCK.label, help: out[at].help || '' };
     else out.splice(Math.max(0, out.findIndex((q) => q.key === 'email') + 1), 0, { ...LOCATION_LOCK });
   }
+  out.forEach((item, i) => {
+    if (!item.show_if) return;
+    const cond = cleanShowIf(item, item.show_if, out.slice(0, i));
+    if (cond) item.show_if = cond; else delete item.show_if;
+  });
   if (hasPolicies(config)) {
     out.push({ ...POLICIES_READ_LOCK, options: [...POLICIES_READ_LOCK.options], label: policiesWording?.label || POLICIES_READ_LOCK.label, help: policiesWording?.help ?? '' });
   }
@@ -198,15 +210,120 @@ export function formQuestions(config) {
 }
 
 // Problems that block saving the form: blank wording, a choice question with no
-// options. Returns an array of messages ([] = fine).
+// options, a "Show only if" whose question is gone, below it, or has none of its
+// answers ticked. Returns an array of messages ([] = fine).
 export function validateQuestions(questions) {
   const problems = [];
   questions.forEach((x, i) => {
     const n = `Question ${i + 1}`;
     if (!clean(x.label)) problems.push(`${n} needs some wording.`);
     if (isChoice(x) && !(x.options || []).filter((o) => clean(o)).length) problems.push(`${n} ("${clean(x.label) || 'untitled'}") needs at least one option.`);
+    if (x.show_if && !cleanShowIf(x, x.show_if, questions.slice(0, i))) {
+      problems.push(`${n} ("${clean(x.label) || 'untitled'}") shows only for some answers: pick a question above it and tick at least one answer, or set it to Always.`);
+    }
   });
   return problems;
+}
+
+// --- Questions shown only for some answers (show_if) -------------------------------
+//
+// One of her own questions may carry
+//   show_if: { question: <id of an earlier question>, any_of: [answer…] }
+// and is asked only when that question's answer is one of `any_of`. The earlier
+// question is her "Looking for" question (answers are PLACEMENT_PURPOSE values,
+// 'breeding'…) or a yes/no ('Yes' / 'No') or choice question of hers (its option
+// text). A question whose earlier question isn't asked isn't asked either.
+
+export const SHOW_IF_TRIGGER_TYPES = Object.freeze(['yes_no', 'single_choice', 'checkboxes']);
+
+// Can `question` decide whether a later one is asked?
+export const canTrigger = (question) => Boolean(question)
+  && (question.key === 'pref_purposes' || (!question.key && SHOW_IF_TRIGGER_TYPES.includes(question.type)));
+
+// The answers a trigger question can be ticked on: [{ value, label }].
+export function showIfChoices(question) {
+  if (!question) return [];
+  if (question.key === 'pref_purposes') return PLACEMENT_PURPOSE.map((p) => ({ value: p.value, label: p.label }));
+  if (question.type === 'yes_no') return [{ value: 'Yes', label: 'Yes' }, { value: 'No', label: 'No' }];
+  return (question.options || []).map(clean).filter(Boolean).map((o) => ({ value: o, label: o }));
+}
+
+// A question's condition, cleaned against the questions before it: null unless it's
+// one of hers, names one of those that can trigger, and ticks at least one of its
+// answers.
+export function cleanShowIf(question, raw, earlier = []) {
+  if (!question || question.key || !raw || typeof raw !== 'object') return null;
+  const trigger = earlier.find((x) => x && x.id === clean(raw.question));
+  if (!canTrigger(trigger)) return null;
+  const choices = showIfChoices(trigger).map((c) => c.value);
+  const anyOf = [...new Set((Array.isArray(raw.any_of) ? raw.any_of : []).map(clean).filter((v) => choices.includes(v)))];
+  return anyOf.length ? { question: trigger.id, any_of: anyOf } : null;
+}
+
+// What a family answered to a trigger question, as show_if values. `application`
+// holds answers by question id; `prefs.pref_purposes` the Looking for answer.
+export function triggerValues(question, application = {}, prefs = {}) {
+  if (!question) return [];
+  if (question.key === 'pref_purposes') return cleanPurposes(prefs.pref_purposes);
+  const v = (application || {})[question.id];
+  if (question.type === 'yes_no') { const t = answerText(question, v); return t === 'Yes' || t === 'No' ? [t] : []; }
+  if (Array.isArray(v)) return v.map(clean).filter(Boolean);
+  const t = clean(v);
+  return t ? (question.type === 'checkboxes' ? t.split(',').map(clean).filter(Boolean) : [t]) : [];
+}
+
+// Looking for is always asked, so a list of answer questions only (no preferences)
+// still reads a condition on it.
+const PURPOSES_TRIGGER = Object.freeze({ id: 'pref_purposes', key: 'pref_purposes', type: 'preference' });
+
+// The ids of the questions this family is asked, given their answers so far, in
+// form order. A question without a condition is always asked.
+export function shownQuestionIds(questions, application = {}, prefs = {}) {
+  const shown = new Set(['pref_purposes']);
+  const byId = new Map([['pref_purposes', PURPOSES_TRIGGER]]);
+  for (const q of questions || []) {
+    byId.set(q.id, q);
+    const cond = q.show_if;
+    if (cond) {
+      const trigger = byId.get(cond.question);
+      if (!trigger || !shown.has(trigger.id)) continue;
+      const given = triggerValues(trigger, application, prefs);
+      if (!(cond.any_of || []).some((v) => given.includes(v))) continue;
+    }
+    shown.add(q.id);
+  }
+  return shown;
+}
+
+// "Asked only if Looking for is Breeding or Show", for her own screens. `form`
+// is the whole form (to name the question it depends on).
+export function showIfText(question, form = []) {
+  const cond = question && question.show_if;
+  if (!cond) return '';
+  const trigger = (form || []).find((x) => x.id === cond.question) || (cond.question === 'pref_purposes' ? PURPOSES_TRIGGER : null);
+  if (!trigger) return '';
+  const labels = showIfChoices(trigger).filter((c) => cond.any_of.includes(c.value)).map((c) => c.label);
+  const name = trigger.key === 'pref_purposes' ? 'Looking for' : `“${trigger.label}”`;
+  return `Asked only if ${name} is ${labels.join(' or ')}.`;
+}
+
+// The answers with any to a question this family isn't asked taken out, so a pet
+// family's application never carries a breeding-only agreement.
+export function dropHiddenAnswers(questions, application = {}, prefs = {}) {
+  const shown = shownQuestionIds(questions, application, prefs);
+  const out = { ...application };
+  for (const q of questions || []) if (q.show_if && !shown.has(q.id)) delete out[q.id];
+  return out;
+}
+
+// Her conditional questions this entry is asked (by its answers and Looking for)
+// but hasn't answered: a family who added Breeding on their page after applying
+// never saw her breeding questions.
+export function unansweredShown(entry, questions) {
+  if (!entry) return [];
+  const app = entry.application || {};
+  const shown = shownQuestionIds(questions, app, entry);
+  return (questions || []).filter((q) => q.show_if && isAnswerQuestion(q) && shown.has(q.id) && !hasValue(app[q.id]));
 }
 
 // A fresh question of `type`. `makeId` is injectable for tests.
@@ -237,23 +354,30 @@ const hasValue = (v) => (Array.isArray(v) ? v.length > 0 : clean(v) !== '');
 // snapshot shows its own wording, in its own order, followed by any question
 // she's added since. An older entry (W1, or a CSV import before this) shows her
 // current form, plus any stray answer keys it holds so nothing is hidden.
-export function entryQuestions(entry, questions) {
+export function entryQuestions(entry, questions, { keepUnasked = false } = {}) {
   const current = questions.filter(isAnswerQuestion);
   const app = (entry && entry.application) || {};
   const snap = entry && Array.isArray(entry.application_questions) ? entry.application_questions : null;
   const out = [];
   const ids = new Set();
   const push = (x) => { if (!ids.has(x.id)) { ids.add(x.id); out.push(x); } };
+  // A question this family isn't asked (show_if) shows only if it holds an answer.
+  const shown = shownQuestionIds(questions, app, entry || {});
+  const notAsked = (x) => !keepUnasked && x.show_if && !shown.has(x.id) && !hasValue(app[x.id]);
   if (snap) {
     for (const s of snap) {
       const now = current.find((c) => c.id === s.id);
       // Keep the snapshot's wording; locked name/email keep their lock.
-      push({ ...(now || {}), ...s, key: now ? now.key : undefined, required: now ? now.required : false, help: now ? now.help : '' });
+      const x = { ...(now || {}), ...s, key: now ? now.key : undefined, required: now ? now.required : false, help: now ? now.help : '' };
+      if (!notAsked(x)) push(x);
     }
   }
   // "I've read the policies" only on applications that answered it: an entry from
   // before she had policies (or typed in without it) doesn't show a blank box.
-  for (const c of current) if (c.key !== 'policies_read' || hasValue(app[c.id])) push(c);
+  for (const c of current) {
+    if (c.key === 'policies_read' && !hasValue(app[c.id])) continue;
+    if (!notAsked(c)) push(c);
+  }
   for (const k of Object.keys(app)) {
     if (!ids.has(k) && hasValue(app[k])) push({ id: k, label: humanize(k), type: String(app[k]).length > 80 ? 'long_text' : 'short_text', required: false, help: '', options: [] });
   }
@@ -275,10 +399,12 @@ export function answerText(question, value) {
 // Required answer questions left blank. Only name is enforced when she types an
 // application in herself (Spec §15.1); the rest of "required" applies to the
 // online form (W2). Returns the blank questions' labels.
-export function missingRequired(questions, application, { manualEntry = true } = {}) {
+export function missingRequired(questions, application, { manualEntry = true, prefs = {} } = {}) {
   const app = application || {};
+  const shown = shownQuestionIds(questions, app, prefs);
   return questions
     .filter(isAnswerQuestion)
+    .filter((x) => !x.show_if || shown.has(x.id))
     .filter((x) => (manualEntry ? x.key === 'name' : x.required))
     .filter((x) => !hasValue(app[x.id]))
     .map((x) => x.label);

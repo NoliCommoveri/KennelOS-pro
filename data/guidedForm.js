@@ -18,7 +18,7 @@
 import { kennelRepo } from './kennelRepo.js';
 import {
   formQuestions, formFaq, validateQuestions, validateFaq, newQuestion, newFaqItem, isLocked, isChoice,
-  DEFAULT_FORM_QUESTIONS
+  DEFAULT_FORM_QUESTIONS, cleanShowIf
 } from './waitlistForm.js';
 import { waitlistConfig } from './waitlistRules.js';
 
@@ -166,6 +166,7 @@ export function stepProblem(step, draft) {
     for (const x of ownQuestions(draft)) {
       if (!clean(x.label)) return 'Give each question some wording, or take it off.';
       if (isChoice(x) && !(x.options || []).filter((o) => clean(o)).length) return `"${clean(x.label)}" needs at least one choice, one per line.`;
+      if (x.show_if && !cleanShowIf(x, x.show_if, draft.questions.slice(0, draft.questions.indexOf(x)))) return `"${clean(x.label)}" is asked only for some answers: tick at least one, or set it to Always.`;
     }
     return null;
   }

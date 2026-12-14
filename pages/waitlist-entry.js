@@ -46,7 +46,7 @@ import { doNotSellRepo } from '../data/doNotSellRepo.js';
 import { entryDoNotSellMatches, doNotSellWarning } from '../data/doNotSell.js';
 import { applicationMatches, matchReasonText, isLiveEntry } from '../data/applicationDuplicates.js';
 import { sameFamilyDialog, mergedMessage, isPairDismissed, markNotSame } from '../assets/applicationMergeUI.js';
-import { PLACEMENT_METHODS, BOARDING_FREQUENCY_OPTIONS } from '../data/vocab.js';
+import { PLACEMENT_METHODS, BOARDING_FREQUENCY_OPTIONS, WAITLIST_OPEN_STATUSES } from '../data/vocab.js';
 import { trainingStaysFor, boardingChargeText, addedStays } from '../data/goHome.js';
 import { eventRepo } from '../data/eventRepo.js';
 import { offerEmails, syncSoon, communicateDialog } from '../assets/waitlistEmailUI.js';
@@ -64,7 +64,7 @@ import {
 import { sideDepositDialog, cancelSideSaleDialog } from '../assets/waitlistUI.js';
 import { canShareFiles, shareOrDownload, shareFailText } from '../assets/pdfShare.js';
 import {
-  formQuestions, entryQuestions, snapshotQuestions, answerText, isAnswerQuestion, missingRequired, formFaq
+  formQuestions, entryQuestions, snapshotQuestions, answerText, isAnswerQuestion, missingRequired, formFaq, unansweredShown, showIfText
 } from '../data/waitlistForm.js';
 import {
   WAITLIST_ENTRY_STATUS, WAITLIST_PREF_SEX, WAITLIST_LISTEN_MODE, WAITLIST_OFFER_OUTCOME,
@@ -78,7 +78,7 @@ import { accountRepo } from '../data/accountRepo.js';
 import { paymentsCardHtml, wirePaymentsCard, askAboutNewFees } from '../assets/paymentScheduleUI.js';
 import { creditsOf, carriedCreditsOf } from '../data/receivedCredits.js';
 import { CREDIT_USES } from '../data/vocab.js';
-import { applicationFields, answerField, prefField as prefFieldHtml, privateField, readAnswers, readPrefs } from '../assets/waitlistApplicationForm.js';
+import { applicationFields, answerField, prefField as prefFieldHtml, privateField, readAnswers, readPrefs, wireConditions } from '../assets/waitlistApplicationForm.js';
 import { editionFlags } from '../data/editionConfig.js';
 import { CLOUD_DATA_CHANGED_EVENT } from '../data/settings.js';
 import { isCloudAvailable } from '../data/cloud/cloudConfig.js';
@@ -1644,8 +1644,18 @@ function detailsDlHtml() {
     <h3 style="margin:18px 0 6px;">Application</h3>
     <dl class="dl-meta">
       ${row('Applied', e.applied_date ? esc(fmtDate(e.applied_date)) : '')}
+      ${row('Still to answer', stillToAnswerHtml(e))}
       ${entryQuestions(e, ctx.form).filter((q) => !(ctx.contact && isDetailQuestion(q))).map((q) => row(q.label, multiline(answerText(q, app[q.id])))).join('')}
     </dl>`;
+}
+
+// Her conditional questions their answers now ask but they never answered: they
+// ticked Breeding on their page after applying, or she added the question since.
+function stillToAnswerHtml(e) {
+  const qs = WAITLIST_OPEN_STATUSES.includes(e.status) ? unansweredShown(e, ctx.form) : [];
+  if (!qs.length) return '';
+  return qs.map((q) => `${esc(q.label)} <span class="faint">— ${esc(showIfText(q, ctx.form))}</span>`).join('<br>')
+    + '<br><span class="faint">Ask them, then Edit to fill it in.</span>';
 }
 
 // --- Details: edit / new ------------------------------------------------------------
@@ -1660,7 +1670,9 @@ const prefField = (key, e, label) => prefFieldHtml(key, e, { label, breeds: ctx.
 
 // The questions a draft's answers are read from: her form for a new application,
 // else the entry's own questions (its saved wording plus anything added since).
-const draftQuestions = () => (ctx.mode === 'new' ? ctx.form.filter(isAnswerQuestion) : entryQuestions(ctx.draft, ctx.form));
+// Editing keeps her conditional questions on the page (hidden until asked), so
+// ticking Breeding there shows the breeding questions.
+const draftQuestions = () => (ctx.mode === 'new' ? ctx.form.filter(isAnswerQuestion) : entryQuestions(ctx.draft, ctx.form, { keepUnasked: true }));
 
 // Once they're linked, their name, email, phone and address are edited here, at
 // the top, and saving changes them everywhere (actions.saveEntryEdits). The
@@ -1760,12 +1772,13 @@ function renderEdit() {
 
       <div class="field field-wide"><h3 style="margin:8px 0 0;">Application</h3></div>
       <div class="field"><label>Applied</label><input id="f-applied_date" type="date" value="${esc(e.applied_date || '')}"></div>
-      ${draftQuestions().filter((q) => !(e.contact_id && isDetailQuestion(q))).map((q) => answerField(q, app[q.id])).join('')}
+      ${draftQuestions().filter((q) => !(e.contact_id && isDetailQuestion(q))).map((q) => answerField(q, app[q.id], { form: ctx.form })).join('')}
       <div class="field field-wide"><label>Your notes</label><textarea id="f-notes">${esc(e.notes || '')}</textarea></div>
     </div>`;
 
   const modeSel = document.getElementById('f-listen_mode');
   if (modeSel) modeSel.addEventListener('change', () => { document.getElementById('listen-picks').hidden = modeSel.value === 'all'; });
+  wireConditions(els.body, isNew ? ctx.form : draftQuestions());
 }
 
 function readForm() {

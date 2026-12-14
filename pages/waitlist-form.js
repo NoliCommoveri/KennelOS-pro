@@ -12,7 +12,8 @@ import { kennelRepo } from '../data/kennelRepo.js';
 import { WAITLIST_QUESTION_TYPE, descriptor } from '../data/vocab.js';
 import {
   formQuestions, validateQuestions, newQuestion, isLocked, isChoice, DEFAULT_FORM_QUESTIONS,
-  proposeQuestionImport, applyQuestionImport, formFaq, validateFaq, newFaqItem, LOCKED_TYPE_LABEL
+  proposeQuestionImport, applyQuestionImport, formFaq, validateFaq, newFaqItem, LOCKED_TYPE_LABEL,
+  canTrigger, showIfChoices
 } from '../data/waitlistForm.js';
 import { esc, param, confirmModal, alertModal } from '../assets/ui.js';
 import { qaListHtml, wireQaList } from '../assets/qaListEditor.js';
@@ -77,6 +78,7 @@ function questionHtml(x, i, total) {
         <div class="field"><label>Help text</label><input data-f="help" type="text" value="${esc(x.help || '')}" placeholder="Optional"></div>
         ${options}
         ${programLinkHtml(x)}
+        ${showIfHtml(x, i)}
         <div class="field"><label class="check-inline"><input data-f="required" type="checkbox"${x.required ? ' checked' : ''}${locked ? ' disabled' : ''}> Required</label>
           ${x.source_header ? `<span class="field-hint">Imported from the "${esc(x.source_header)}" column.</span>` : ''}</div>
       </div>
@@ -97,6 +99,23 @@ function programLinkHtml(x) {
       <select data-link-program aria-label="Program this question suggests">${progOpts}</select>
       ${link ? `<div class="check-group" style="margin-top:6px;"><span class="faint">When they answer:</span> ${answers}</div>` : ''}
       <span class="field-hint">${link ? 'Their application asks you "Add to this program?" before you review it, and until their fee is received. Only you see this.' : 'Optional. Families never see it.'}</span></div>`;
+}
+
+// "Show only if" (waitlistForm.js show_if): one of her questions asked only when an
+// earlier one is answered a certain way, e.g. a breeding-rights agreement only for
+// families who tick Breeding under Looking for.
+function showIfHtml(x, i) {
+  if (isLocked(x) || x.type === 'notice') return '';
+  const triggers = ctx.questions.slice(0, i).filter(canTrigger);
+  if (!triggers.length) return '';
+  const cond = x.show_if || null;
+  const trigger = cond ? triggers.find((t) => t.id === cond.question) : null;
+  const opts = `<option value="">Always</option>` + triggers.map((t) => `<option value="${esc(t.id)}"${trigger && trigger.id === t.id ? ' selected' : ''}>Only if “${esc(t.label || 'Untitled')}” is…</option>`).join('');
+  const ticks = trigger ? showIfChoices(trigger).map((c) => `<label class="check-inline"><input type="checkbox" data-showif-answer value="${esc(c.value)}"${(cond.any_of || []).includes(c.value) ? ' checked' : ''}> ${esc(c.label)}</label>`).join('') : '';
+  return `<div class="field field-wide wf-showif"><label>Ask this question</label>
+      <select data-showif-question aria-label="When to ask this question">${opts}</select>
+      ${trigger ? `<div class="check-group" style="margin-top:6px;"><span class="faint">Any of:</span> ${ticks}</div>` : ''}
+      ${cond && !trigger ? '<span class="field-hint"><strong>The question it depended on is gone or now below it. Pick again, or set it to Always.</strong></span>' : ''}</div>`;
 }
 
 // --- The FAQ -----------------------------------------------------------------------
@@ -129,6 +148,7 @@ function render() {
         <label for="wf-new-type" class="muted">Add a question:</label>
         <select id="wf-new-type">${typeOptions('short_text')}</select>
         <button class="btn btn-sm" id="wf-add">+ Add</button>
+        <button class="btn btn-sm" id="wf-add-breeding" title="A required box only families who tick Breeding are asked">+ For breeding families</button>
         <button class="btn btn-sm" id="wf-reset" style="margin-left:auto;">Start over from the defaults</button>
       </div>
     </section>`;
@@ -165,6 +185,17 @@ function render() {
       markDirty();
       render();
     });
+    box.querySelector('[data-showif-question]')?.addEventListener('change', (ev) => {
+      const id = ev.target.value;
+      if (id) x.show_if = { question: id, any_of: x.show_if?.question === id ? x.show_if.any_of : [] };
+      else delete x.show_if;
+      markDirty();
+      render();
+    });
+    box.querySelectorAll('[data-showif-answer]').forEach((cb) => cb.addEventListener('change', () => {
+      x.show_if = { ...x.show_if, any_of: [...box.querySelectorAll('[data-showif-answer]:checked')].map((c) => c.value) };
+      markDirty();
+    }));
     box.querySelectorAll('[data-link-answer]').forEach((cb) => cb.addEventListener('change', () => {
       x.program_link = { ...x.program_link, answers: [...box.querySelectorAll('[data-link-answer]:checked')].map((c) => c.value) };
       markDirty();
@@ -184,15 +215,30 @@ function render() {
     markDirty();
     render();
   }));
-  els.body.querySelector('#wf-add').addEventListener('click', () => {
-    const x = newQuestion(els.body.querySelector('#wf-new-type').value);
-    // New questions go just above the public-list notice, so it stays last.
-    const at = ctx.questions.findIndex((q) => q.type === 'notice');
-    ctx.questions.splice(at < 0 ? ctx.questions.length : at, 0, x);
+  // New questions go just above the public-list notice, so it stays last, unless
+  // `at` says where.
+  const addQuestion = (x, at = ctx.questions.findIndex((q) => q.type === 'notice')) => {
+    const i = at < 0 ? ctx.questions.length : at;
+    ctx.questions.splice(i, 0, x);
     markDirty();
     render();
-    els.body.querySelector(`.wf-q[data-i="${at < 0 ? ctx.questions.length - 1 : at}"] input.wf-label`)?.focus();
-  });
+    els.body.querySelector(`.wf-q[data-i="${i}"] input.wf-label`)?.focus();
+  };
+  // Right under Looking for (after any questions already hanging off it), so it
+  // opens where the family ticks Breeding.
+  const underLookingFor = () => {
+    let i = ctx.questions.findIndex((q) => q.key === 'pref_purposes');
+    if (i < 0) return -1;
+    while (ctx.questions[i + 1]?.show_if?.question === 'pref_purposes') i += 1;
+    return i + 1;
+  };
+  els.body.querySelector('#wf-add').addEventListener('click', () => addQuestion(newQuestion(els.body.querySelector('#wf-new-type').value)));
+  // A required one-box agreement asked only of families who tick Breeding.
+  els.body.querySelector('#wf-add-breeding').addEventListener('click', () => addQuestion({
+    ...newQuestion('checkboxes'), label: 'Breeding rights', required: true,
+    options: ['I understand that breeding rights are offered for specific pairings only'],
+    show_if: { question: 'pref_purposes', any_of: ['breeding'] }
+  }, underLookingFor()));
   els.body.querySelector('#wf-reset').addEventListener('click', async () => {
     if (!(await confirmModal({ title: 'Start over from the defaults?', message: 'Your questions are replaced by the starting set (not saved until you tap Save form). Families who already applied keep their answers.', confirmLabel: 'Use the defaults' }))) return;
     ctx.questions = DEFAULT_FORM_QUESTIONS.map((x) => ({ ...x, options: [...x.options] }));

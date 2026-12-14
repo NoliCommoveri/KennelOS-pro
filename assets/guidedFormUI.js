@@ -18,7 +18,7 @@ import { ownKennels, getActiveKennel } from '../data/kennelScope.js';
 import { editionFlags } from '../data/editionConfig.js';
 import { isWaitlistOnlineOffered } from '../data/cloud/cloudConfig.js';
 import { waitlistConfig, kennelBreeds } from '../data/waitlistRules.js';
-import { isLocked, isChoice, formQuestions, LOCKED_TYPE_LABEL } from '../data/waitlistForm.js';
+import { isLocked, isChoice, formQuestions, LOCKED_TYPE_LABEL, canTrigger, showIfChoices } from '../data/waitlistForm.js';
 import { WAITLIST_QUESTION_TYPE, descriptor } from '../data/vocab.js';
 import { getGuidedFormDraft, setGuidedFormDraft, clearGuidedFormDraft } from '../data/settings.js';
 import { isReadOnly } from '../data/demoMode.js';
@@ -75,6 +75,7 @@ function screens(draft, data) {
               <div class="field gl-field"><label>Choices (one per line)</label><textarea id="gf-ot-${x.id}" rows="3">${esc((x.options || []).join('\n'))}</textarea></div>
             </div>
             ${field('Help text (optional)', input(`gf-h-${x.id}`, x.help))}
+            ${showIfField(draft, x)}
             <label class="ck-check"><input type="checkbox" id="gf-r-${x.id}"${x.required ? ' checked' : ''}> <span>Required on the online form</span></label>
           </div>`).join('')}
           <button type="button" class="btn gl-more" data-act="add">+ Add a question</button>`,
@@ -85,6 +86,9 @@ function screens(draft, data) {
             root.querySelector(`#gf-o-${id}`).hidden = !choice;
             const box = root.querySelector(`#gf-ot-${id}`);
             if (choice && !box.value.trim()) box.value = 'Option 1';
+          }));
+          root.querySelectorAll('[data-showif-for]').forEach((sel) => sel.addEventListener('change', () => {
+            root.querySelectorAll(`[data-showif-group="${sel.dataset.showifFor}"]`).forEach((g) => { g.hidden = g.dataset.trigger !== sel.value; });
           }));
           const fresh = [...root.querySelectorAll('.gf-q input[id^="gf-q-"]')].find((el) => !el.value);
           fresh?.focus({ preventScroll: true });
@@ -97,6 +101,7 @@ function screens(draft, data) {
             if (isChoice(x)) x.options = root.querySelector(`#gf-ot-${x.id}`).value.split('\n').map((s) => s.trim()).filter(Boolean);
             x.help = val(root, `gf-h-${x.id}`);
             x.required = root.querySelector(`#gf-r-${x.id}`).checked;
+            readShowIf(root, x);
           }
         },
         onAct: (act, root, btn) => {
@@ -175,6 +180,29 @@ function screens(draft, data) {
       };
     }
   };
+}
+
+// "Ask this question": always, or only when a question above it (her Looking for, or
+// a yes/no or choice question of hers) is answered a certain way. Every possible
+// question's answers are drawn, only the picked one's shown, so picking needs no
+// redraw.
+function showIfField(draft, x) {
+  const at = draft.questions.indexOf(x);
+  const triggers = draft.questions.slice(0, Math.max(0, at)).filter(canTrigger);
+  if (!triggers.length) return '';
+  const cur = x.show_if && triggers.some((t) => t.id === x.show_if.question) ? x.show_if : null;
+  const sel = `<select id="gf-si-${x.id}" data-showif-for="${esc(x.id)}"><option value="">Always</option>${triggers.map((t) => `<option value="${esc(t.id)}"${cur && cur.question === t.id ? ' selected' : ''}>Only if “${esc(t.label || 'Untitled')}” is…</option>`).join('')}</select>`;
+  const groups = triggers.map((t) => `<div class="check-group" data-showif-group="${esc(x.id)}" data-trigger="${esc(t.id)}"${cur && cur.question === t.id ? '' : ' hidden'}>
+      ${showIfChoices(t).map((c) => `<label class="ck-check"><input type="checkbox" value="${esc(c.value)}"${cur && cur.question === t.id && cur.any_of.includes(c.value) ? ' checked' : ''}> <span>${esc(c.label)}</span></label>`).join('')}</div>`).join('');
+  return `<div class="field gl-field"><label>Ask this question</label>${sel}${groups}</div>`;
+}
+
+function readShowIf(root, x) {
+  const sel = root.querySelector(`#gf-si-${x.id}`);
+  if (!sel) return;
+  if (!sel.value) { delete x.show_if; return; }
+  const group = [...root.querySelectorAll('[data-showif-group]')].find((g) => g.dataset.showifGroup === x.id && g.dataset.trigger === sel.value);
+  x.show_if = { question: sel.value, any_of: group ? [...group.querySelectorAll('input:checked')].map((c) => c.value) : [] };
 }
 
 // --- Her answers, as she'd have said them -------------------------------------------
