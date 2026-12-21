@@ -8,6 +8,9 @@
 // print-ready record — "download" is the browser's own Print → Save as PDF,
 // so this needs no vendored PDF library (CLAUDE.md's no-CDN/vendor-everything
 // rule would otherwise apply to a PDF-generation dependency).
+// An adult dog (any status but puppy) prints the same record as a Dog Record:
+// its own heading and Dog Information, from its page's Print record
+// (?dogs=<id>&back=dog, the back link returning to the dog).
 import { saleRepo } from '../data/saleRepo.js';
 import { dogRepo } from '../data/dogRepo.js';
 import { contactRepo } from '../data/contactRepo.js';
@@ -27,6 +30,11 @@ import { esc, param, todayYMD, wireActionMenu } from '../assets/ui.js';
 import { shareOrDownload, shareFailText } from '../assets/pdfShare.js';
 
 const root = document.getElementById('pr-root');
+
+// A puppy's record is a Puppy Record; any other dog's (an adult she kept, a
+// stud, a retired dam) is a Dog Record, the same fields under its own names.
+const isPup = (dog) => dog.status === 'puppy';
+const recordName = (dog) => (isPup(dog) ? 'Puppy Record' : 'Dog Record');
 
 // Which fields print — the resolving kennel's "Puppy Record fields" picks
 // (data/puppyRecordFields.js), set once that kennel is known in main().
@@ -274,7 +282,7 @@ async function recordModel(dog, sale, events, ownKennel) {
   const anyShown = (keys) => keys.some((k) => shows(k));
   const sections = [];
   if (anyShown(['callName', 'registeredName', 'sex', 'dateOfBirth', 'breed', 'colorMarkings', 'microchip', 'registry', 'registrationNumber', 'litterRegistration'])) {
-    sections.push({ kind: 'info', label: 'Puppy Information', cols: puppyInfoColumns(dog, litter) });
+    sections.push({ kind: 'info', label: isPup(dog) ? 'Puppy Information' : 'Dog Information', cols: puppyInfoColumns(dog, litter) });
   }
   if (anyShown(['parentRegisteredName', 'parentCallName', 'parentBreed', 'parentRegistrationNumber', 'parentTests'])) {
     sections.push({ kind: 'parents', label: 'Parents', parents: await Promise.all([parentModel('Sire', sire), parentModel('Dam', dam)]) });
@@ -287,8 +295,8 @@ async function recordModel(dog, sale, events, ownKennel) {
 
   return {
     logo: ownKennel?.logo_data_url && shows('logo') ? ownKennel.logo_data_url : '',
-    title: ownKennel?.kennel_name || 'Puppy Record',
-    sub: 'Puppy Record',
+    title: ownKennel?.kennel_name || recordName(dog),
+    sub: recordName(dog),
     generated: shows('generatedDate') ? `Generated ${fmtDateMDY(todayYMD())}` : '',
     sections
   };
@@ -496,11 +504,12 @@ async function main() {
     pups = [{ dog, sale }];
   } else {
     const dogs = (await Promise.all(dogIds.map((id) => dogRepo.getById(id)))).filter(Boolean);
-    if (!dogs.length) { root.innerHTML = '<p class="pr-empty">Puppy not found.</p>'; return; }
+    if (!dogs.length) { root.innerHTML = '<p class="pr-empty">Dog not found.</p>'; return; }
     pups = await Promise.all(dogs.map(async (dog) => ({ dog, sale: pupSale(await saleRepo.getByDog(dog.id)) })));
     const back = document.getElementById('pr-back');
     back.textContent = '← Back';
-    back.href = 'sales.html';
+    // From a dog's own page (&back=dog): back to that dog; otherwise the Sales hub.
+    back.href = param('back') === 'dog' && dogs.length === 1 ? `dog.html?id=${encodeURIComponent(dogs[0].id)}` : 'sales.html';
   }
 
   const [kennels, activeKennel, contacts, eventLists] = await Promise.all([
@@ -521,15 +530,17 @@ async function main() {
   }
 
   const first = pups[0].dog;
-  const firstName = first.call_name || first.registered_name || 'Puppy';
-  document.title = pups.length === 1 ? `${firstName} — Puppy Record` : `${pups.length} Puppy Records`;
+  const firstName = first.call_name || first.registered_name || (isPup(first) ? 'Puppy' : 'Dog');
+  // Several records: Puppy Records unless none of them is a puppy.
+  const many = pups.some((p) => isPup(p.dog)) ? 'Puppy Records' : 'Dog Records';
+  document.title = pups.length === 1 ? `${firstName} — ${recordName(first)}` : `${pups.length} ${many}`;
 
   const records = [];
   for (const p of pups) records.push(await recordModel(p.dog, p.sale, p.events, ownKennel));
   const cover = param('cover') ? await coverModel(pups) : null;
   root.innerHTML = (cover ? coverHtml(cover) : '') + records.map(recordHtml).join('');
 
-  pdfInput = { cover, records, filename: pups.length === 1 ? `${firstName} Puppy Record.pdf` : `${pups.length} Puppy Records.pdf` };
+  pdfInput = { cover, records, filename: pups.length === 1 ? `${firstName} ${recordName(first)}.pdf` : `${pups.length} ${many}.pdf` };
   document.getElementById('pr-share').disabled = false;
 
   // Launched from the Sales hub's "Print Puppy Record" picker or Kels's Pups are going home

@@ -845,7 +845,14 @@ function updateWarnings() {
 // --- Actions -------------------------------------------------------------
 function renderProfileActions() {
   if (ctx.mode === 'view') {
-    els.profileActions.innerHTML = `<button class="btn btn-sm" id="btn-edit">Edit</button>`;
+    // Print record (Pro): this dog's record, the same print as a pup's Puppy Record
+    // (pages/puppy-record.js; an adult's prints as a Dog Record). Not for a
+    // pedigree-only ancestor.
+    const d = ctx.original;
+    const printBtn = editionFlags.puppyRecord && d && !d.pedigree_only
+      ? `<a class="btn btn-sm" href="puppy-record.html?dogs=${encodeURIComponent(d.id)}&back=dog" title="Print or save ${esc(nameOf(d))}'s record as a PDF">Print record</a>`
+      : '';
+    els.profileActions.innerHTML = `${printBtn}<button class="btn btn-sm" id="btn-edit">Edit</button>`;
     document.getElementById('btn-edit').onclick = () => enterEdit();
   } else {
     els.profileActions.innerHTML = `
