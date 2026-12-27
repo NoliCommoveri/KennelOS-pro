@@ -39,12 +39,15 @@ export function wordsToSegments(words, { minConf = 0 } = {}) {
     const line = lines.find((l) => Math.abs(l.cy - w.cy) < Math.max(l.h, w.h) * 0.5);
     if (line) { line.words.push(w); line.h = Math.max(line.h, w.h); } else lines.push({ cy: w.cy, h: w.h, words: [w] });
   }
+  // A left edge several lines share is a column's: a name that nearly fills its box
+  // must not run on into the next column's text.
+  const columnEdge = (w) => ws.filter((o) => Math.abs(o.x - w.x) < w.h * 0.1).length >= 4;
   const segs = [];
   for (const line of lines) {
     let seg = null;
     for (const w of line.words.sort((a, b) => a.x - b.x)) {
       const gap = seg ? w.x - (seg.x + seg.w) : Infinity;
-      if (seg && gap < Math.max(seg.h, w.h) * 1.6) {
+      if (seg && gap < Math.max(seg.h, w.h) * 1.6 && !(gap > w.h * 0.6 && columnEdge(w))) {
         seg.text += gap > seg.h * 0.12 ? ` ${w.text}` : w.text;
         seg.y = Math.min(seg.y, w.y);
         seg.h = Math.max(seg.h, w.h);
@@ -57,6 +60,38 @@ export function wordsToSegments(words, { minConf = 0 } = {}) {
     }
   }
   return segs.map(({ confs, ...s }) => ({ ...s, cy: s.y + s.h / 2, conf: confs.reduce((a, b) => a + b, 0) / confs.length }));
+}
+
+// A web chart printed from a phone or browser runs over several pages, cut wherever
+// the page ended. Pages that carry the chart on are stacked under page 1; the first
+// one that doesn't (its own heading, no registrations, or text that isn't in the
+// chart's columns: another dog's pedigree, a page of terms) ends it.
+// pages: [{ width, height, words }] → { page: { width, height }, words, used }.
+export function joinPages(pages) {
+  const [first] = pages;
+  const words = [...first.words];
+  const tol = first.width * 0.035;
+  const lines = (p) => wordsToSegments(p.words).filter((s) => !HEADER.test(s.text));
+  const columns = lines(first).map((s) => s.x);
+  let height = first.height;
+  let used = 1;
+  for (const p of pages.slice(1)) {
+    if (Math.abs(p.width - first.width) > 1) break;
+    if (wordsToSegments(p.words).some((s) => /^name:|\b(certified|research) pedigree\b/i.test(s.text))) break;
+    const segs = lines(p);
+    const inColumn = segs.filter((s) => columns.some((x) => Math.abs(x - s.x) <= tol));
+    if (!segs.some((s) => isAkcReg(s.text) || isOtherReg(s.text)) || inColumn.length < segs.length / 3) break;
+    for (const w of p.words) {
+      const y = w.y + height;
+      // A line cut by the page edge is printed on both pages; keep one.
+      if (words.some((o) => o.text === w.text && Math.abs(o.x - w.x) < 1 && Math.abs(o.y - y) < w.h * 0.5)) continue;
+      words.push({ ...w, y });
+    }
+    columns.push(...segs.map((s) => s.x));
+    height += p.height;
+    used++;
+  }
+  return { page: { width: first.width, height }, words, used };
 }
 
 // ---------------------------------------------------------------------------
@@ -102,7 +137,38 @@ const prefixToken = (tok) => {
   const m = t.match(/^([A-Z]+)\d{1,2}$/);
   return TITLES.has(t) || (m && TITLES.has(m[1])) ? t : '';
 };
-const HEADER = /^(name|akc\s*#|birth\s*date|date of birth|date whelped|micro\s*chip|breed|sex|colou?rs?\b|breeder|report date|registration|owner|dob|whelped)\b|(american kennel club|research pedigree|certified pedigree|executive secretary|founded 18\d\d|\bgeneration\b|recreated|copyright|©|all rights|reserved|accuracy|warranty)/i;
+// Suffix titles offered as suggestions on the Dog form (Dog Titles Field Plan §8
+// phase 3): AKC's published suffix list, main page plus the extra ones confirmed
+// from its alphabetical list (docs/KennelOS_Registry_Title_Facts.md §3). Only a
+// suggestion list: she can type any title, and anything not on TITLE_PREFIXES
+// goes after the name whether it's here or not.
+export const TITLE_SUFFIXES = Object.freeze([
+  'ACT1', 'ACT2', 'ACT1J', 'ACT2J', 'AJP', 'ATT', 'AX', 'AXJ', 'AXP', 'BCAT', 'BN', 'BN-V', 'CA', 'CAA', 'CAX',
+  'CAX2', 'CD', 'CD-V', 'CDX', 'CGC', 'CGCA', 'CGCU', 'CM', 'DCAT', 'EE', 'FCAT', 'FDC', 'FITB', 'FITS', 'FITG',
+  'FTA', 'FTC', 'FTCP', 'FTI', 'FTN', 'FTR', 'GN', 'GO', 'HI', 'HIAdsc', 'HIBdsc', 'HICs', 'HS', 'HSAdsc', 'HSBdsc',
+  'HSCs', 'HT', 'HX', 'HXAdsc', 'HXBdsc', 'HXCs', 'JC', 'JE', 'JH', 'JHA', 'JHR', 'JHU', 'LCX', 'MC', 'ME', 'MFB',
+  'MFC', 'MFG', 'MFP', 'MFPB', 'MFPC', 'MFPG', 'MFPS', 'MFS', 'MH', 'MHA', 'MHR', 'MHU', 'MJB', 'MJC', 'MJG', 'MJP',
+  'MJPB', 'MJPC', 'MJPG', 'MJPS', 'MJS', 'MNH', 'MX', 'MXB', 'MXC', 'MXF', 'MXG', 'MXJ', 'MXP', 'MXPB', 'MXPC',
+  'MXPG', 'MXPS', 'MXS', 'NA', 'NAJ', 'NAP', 'NE', 'NF', 'NFP', 'NJP', 'OA', 'OAJ', 'OAP', 'OF', 'OFP', 'OGM', 'OJP',
+  'OM', 'PAD', 'PADP', 'PAX', 'PCD', 'PCDX', 'PDB', 'PDBP', 'PDC', 'PDCP', 'PDG', 'PDGP', 'PDS', 'PDSP', 'PJB',
+  'PJBP', 'PJC', 'PJCP', 'PJD', 'PJDP', 'PJG', 'PJGP', 'PJS', 'PJSP', 'PT', 'PUDX', 'PUTD', 'RN', 'RA', 'RC', 'RE',
+  'RAE', 'RI', 'RM', 'SBA', 'SBAE', 'SBE', 'SBEE', 'SBM', 'SBME', 'SBN', 'SBNE', 'SC', 'SCA', 'SCAE', 'SCE', 'SCEE',
+  'SCM', 'SCME', 'SCN', 'SCNE', 'SE', 'SEA', 'SEAE', 'SEE', 'SEEE', 'SEM', 'SEME', 'SEN', 'SENE', 'SH', 'SHA',
+  'SHDA', 'SHDAE', 'SHDE', 'SHDEE', 'SHDM', 'SHDME', 'SHDN', 'SHDNE', 'SHR', 'SHU', 'SIA', 'SIAE', 'SIE', 'SIEE',
+  'SIM', 'SIME', 'SIN', 'SINE', 'STR', 'SWA', 'SWAE', 'SWD', 'SWE', 'SWEE', 'SWM', 'SWME', 'SWN', 'SWNE', 'T2B',
+  'T2BP', 'TD', 'TDU', 'TDX', 'THD', 'THDA', 'THDD', 'THDN', 'THDS', 'THDX', 'TKN', 'TKI', 'TKA', 'TKP', 'TKE',
+  'TQX', 'TQXP', 'UD', 'UDX', 'VCD1', 'VCD2', 'VCD3', 'VCD4', 'VER', 'VHMA', 'VHMP', 'VST', 'VSWB', 'VSWI', 'VSWE',
+  'XF', 'XFP',
+  // AKC's alphabetical list, beyond the main one
+  'AE', 'AEA', 'AEX', 'AJ', 'CI', 'CIT', 'CS', 'CX', 'CXT', 'NBDD', 'NDD', 'QA2'
+]);
+const SUFFIXES = new Set(TITLE_SUFFIXES.map((x) => x.toUpperCase()));
+// A line that is nothing but titles ("FDC OAP CAX2 FCAT20") → its tokens, else null.
+function titleLine(text) {
+  const toks = text.trim().split(/[\s,]+/).filter(Boolean);
+  return toks.length && toks.every((x) => SUFFIXES.has(x) || SUFFIXES.has(x.replace(/\d+$/, '')) || prefixToken(x)) ? toks : null;
+}
+const HEADER = /^akc\s*#|^(name|birth\s*date|date of birth|date whelped|micro\s*chip|breed|sex|colou?rs?\b|breeder|report date|registration|owner|dob|whelped)\b|(american kennel club|research pedigree|certified pedigree|executive secretary|founded 18\d\d|\bgeneration\b|recreated|copyright|©|all rights|reserved|accuracy|warranty)/i;
 // A column heading is the whole line ("Dog", "Gr-Gr-", "Great-Grandparents"),
 // never just its first word — a dog may well be named "Dog Gone It".
 const GEN_LABEL = /^(dog|parents?|grand-?parents|great-?|gr-?|gr-gr-?|gr-gr-gr-?|great-?grand-?parents|gr-?great-?grand-?parents)$/i;
@@ -321,6 +387,32 @@ export function parseHeader(segs) {
   return h;
 }
 
+// A narrow column wraps a detail onto the next line. → the two lines as one, or
+// null when the second isn't the first's tail. `above`: the line over them in the same
+// box ('' at the top of one).
+function unwrap(a, b, above) {
+  if (isAkcReg(a)) {
+    if (/\d{2}\s\d{2}[-/]$/.test(a) && /^\d{2}(?!\d)/.test(b)) return a + b; // "NP209241/03 08-" "10"
+    if (/\/\s?\d{2}$/.test(a) && /^\d{2}[-/]\d{2}(?![\d/-])/.test(b)) return `${a} ${b}`; // "NP825137/04" "07-24"
+    return null;
+  }
+  if (/\bDNA$/.test(a) && /^#?V?\d+/.test(b)) return `${a} ${b}`;
+  // A registry code alone on its line, under a name: "HKSZ" "10017BOST".
+  if (/^[A-Z]{2,5}$/.test(a) && /[a-z]/.test(above) && /^\d{3}/.test(b) && isOtherReg(`${a} ${b}`)) return `${a} ${b}`;
+  return null;
+}
+
+// Whether the box line i is in goes on to print a registration and then a color, so
+// line i, before both, isn't the color.
+function colorFollowsReg(lines, i) {
+  let reg = false;
+  for (let k = i + 1; k < lines.length && lines[k].y - (lines[k - 1].y + lines[k - 1].h) < lines[k - 1].lineH * 0.9; k++) {
+    if (isAkcReg(lines[k].text) || isOtherReg(lines[k].text)) reg = true;
+    else if (reg && isColorOnly(lines[k].text)) return true;
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------------------
 // 4. The chart
 // ---------------------------------------------------------------------------
@@ -335,13 +427,20 @@ export function parsePedigree(segs, page) {
   // are dropped by what they say, not where they are.
   const labelTops = segs.filter((s) => /\b(grand-?parents|parents)\b/i.test(s.text)).map((s) => s.y);
   const top = labelTops.length ? Math.min(...labelTops) : 0;
-  const body = segs.filter((s) => s.y > top + 0.5
+  // The dog's name printed as a title above its "Name:" line isn't a box.
+  const nameLine = segs.find((s) => /^Name:/i.test(s.text));
+  const isTitle = (s) => !!nameLine && s.y < nameLine.y && s.text.trim() === nameLine.text.replace(/^Name:\s*/i, '').trim();
+  // Under the last registration, a copyright line starts the page's footer.
+  const lastReg = Math.max(...segs.filter((s) => isAkcReg(s.text) || isOtherReg(s.text)).map((s) => s.y));
+  const foot = Math.min(...segs.filter((s) => s.y > lastReg && /©|copyright|all rights reserved/i.test(s.text)).map((s) => s.y));
+  const body = segs.filter((s) => s.y > top + 0.5 && s.y < foot && !isTitle(s)
     && !HEADER.test(s.text.trim()) && !isGenLabel(s.text.trim()) && !breedSexLine(s.text)
     && !/\b(grand-?parents)\b/i.test(s.text)
-    && (s.text.match(/[A-Za-z0-9]/g) || []).length >= 3
+    // Two digits alone may be the wrapped end of a number ("08-" "10").
+    && ((s.text.match(/[A-Za-z0-9]/g) || []).length >= 3 || /^\d{2}$/.test(s.text.trim()))
     // Page-wide prose (a disclaimer, a footer) is wider than any one column, and
     // OCR's low-confidence fragments are usually ornament, not text.
-    && s.w <= page.width * 0.24 && (s.conf ?? 100) >= 50);
+    && s.w <= page.width * 0.3 && (s.conf ?? 100) >= 50);
 
   // Columns: cluster left edges; a real column holds at least one registration,
   // which keeps decorations and OCR noise from posing as a generation.
@@ -365,18 +464,41 @@ export function parsePedigree(segs, page) {
     const entries = [];
     let cur = null;
     let prev = null;
+    const lines = [];
     for (const s of [...c.segs].sort((a, b) => a.y - b.y)) {
+      const last = lines[lines.length - 1];
+      const over = lines[lines.length - 2];
+      const above = over && last.y - (over.y + over.h) < last.lineH * 0.9 ? over.text : '';
+      const joined = last && s.y - (last.y + last.h) < s.h * 0.9 ? unwrap(last.text.trim(), s.text.trim(), above) : null;
+      if (joined) { last.text = joined; last.h = s.y + s.h - last.y; last.lineH = s.h; } else if (!/^\d{2}$/.test(s.text.trim())) lines.push({ ...s, lineH: s.h });
+    }
+    for (const [i, s] of lines.entries()) {
       // A line after a gap wider than a line space starts the next box, so it's
       // that dog's name even when it reads like a detail: an all-caps name with
       // digits in it ("MRF WIGGLES BLUE 17 50-3", "MRF WILBER 13 12-2").
-      const startsBox = !prev || s.y - (prev.y + prev.h) > Math.max(prev.h, s.h);
-      if (isDetail(s.text) && !(startsBox && !isAkcReg(s.text))) {
+      const startsBox = !prev || s.y - (prev.y + prev.h) > Math.max(prev.lineH, s.lineH);
+      const wraps = cur && prev && s.y - (prev.y + prev.h) < prev.lineH * 0.9;
+      const last = cur?.details.length - 1;
+      const under = wraps && !cur.details.length ? titleLine(s.text) : null;
+      if (under) {
+        // The titles after a name, wrapped under it.
+        cur.titles.push(...under);
+        cur.bottom = Math.max(cur.bottom, s.y + s.h);
+      } else if (wraps && !cur.details.length && isColorOnly(s.text) && colorFollowsReg(lines, i)) {
+        // A name's last word that is also a color ("Maximus Prime" "Blue").
+        cur.name += ` ${s.text}`;
+        cur.bottom = Math.max(cur.bottom, s.y + s.h);
+      } else if (wraps && last >= 0 && isColorOnly(s.text) && isColorOnly(cur.details[last])) {
+        // A color wrapped under itself: "Black Brindle &" "White".
+        cur.details[last] += ` ${s.text}`;
+        cur.bottom = Math.max(cur.bottom, s.y + s.h);
+      } else if (isDetail(s.text) && !(startsBox && !isAkcReg(s.text))) {
         if (cur) { cur.details.push(s.text); cur.bottom = Math.max(cur.bottom, s.y + s.h); }
-      } else if (cur && prev && !isDetail(prev.text) && s.y - (prev.y + prev.h) < prev.h * 0.9) {
+      } else if (cur && !cur.details.length && wraps) {
         cur.name += ` ${s.text}`;
         cur.bottom = Math.max(cur.bottom, s.y + s.h);
       } else {
-        cur = { name: s.text, details: [], top: s.y, bottom: s.y + s.h };
+        cur = { name: s.text, details: [], titles: [], top: s.y, bottom: s.y + s.h };
         entries.push(cur);
       }
       prev = s;
@@ -399,12 +521,21 @@ export function parsePedigree(segs, page) {
     return {
       path, registered_name: name, registration_number: det.registration_number, registry: det.registry,
       additional_registrations: det.additional_registrations,
-      titles: titles.map((abbr) => ({ abbr, organization: header.certified ? 'AKC' : '', earned_on: '' })),
+      titles: [...titles, ...(e.titles || [])].map((abbr) => ({ abbr, organization: header.certified ? 'AKC' : '', earned_on: '' })),
       // The bracketed country an AKC chart prints on a dog born abroad ("(SRB)").
       origin_printed: det.country,
       color_markings: det.color_markings, notes: [...det.notes], sex: path ? (path.endsWith('s') ? 'male' : 'female') : '', cy: e.cy
     };
   };
+
+  // A leading column with a number but no name (the dog's name went unread) isn't a
+  // generation; its lines are the dog's details when the dog comes from the header.
+  const loose = [];
+  while (gens.length && !gens[0].length) {
+    loose.push(...cols.shift().segs.map((s) => s.text));
+    gens.shift();
+  }
+  if (!gens.length) return { header, dogs: new Map(), generations: 0, warnings: ['No dogs’ names could be read on this chart.'] };
 
   // Generation 0: the dog. When the leftmost column holding a registration has
   // two or more boxes it's the parents — the dog's own box went unread (common on
@@ -419,7 +550,7 @@ export function parsePedigree(segs, page) {
   } else if (gens[0].length >= 2) {
     const left = clusters.filter((c) => !cols.includes(c) && c.x < cols[0].x - tol)
       .flatMap((c) => c.segs).filter((s) => !isDetail(s.text)).sort((a, b) => a.y - b.y);
-    root = { name: left.map((s) => s.text).join(' '), details: [], cy: (gens[0][0].cy + gens[0][gens[0].length - 1].cy) / 2 };
+    root = { name: left.map((s) => s.text).join(' '), details: loose, cy: (gens[0][0].cy + gens[0][gens[0].length - 1].cy) / 2 };
     gens.unshift([root]);
   } else {
     root = gens[0][0];

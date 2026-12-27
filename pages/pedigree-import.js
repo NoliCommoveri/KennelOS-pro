@@ -55,7 +55,7 @@ async function read(f) {
     });
     f.source = got.source;
     f.parsed = parsePedigree(wordsToSegments(got.words, { minConf: 30 }), got.page);
-    if (got.pages > 1) f.parsed.warnings.unshift(`Only the first of ${got.pages} pages was read.`);
+    if (got.pages > got.pagesUsed) f.parsed.warnings.unshift(`Only ${got.pagesUsed === 1 ? 'the first' : `the first ${got.pagesUsed}`} of ${got.pages} pages ${got.pagesUsed === 1 ? 'was' : 'were'} read.`);
     f.breed = f.parsed.header.breed || '';
     // pick: null = the default (the one contact of that name, else a new one).
     f.breeder = { name: breederName(f.parsed.header.breeder), pick: null };
