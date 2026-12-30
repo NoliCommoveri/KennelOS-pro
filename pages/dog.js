@@ -169,6 +169,12 @@ async function loadRefs() {
   ctx.kennelsById = new Map(kennels.map((k) => [k.id, k]));
 }
 
+// A dog that isn't hers goes on her website with the litters and pairings it's the sire
+// or dam of (siteExport.websiteOutsideDogs), so Show on website isn't offered on it. A
+// leased dog kept on her own kennel is marked like her own.
+const goesWithLitters = (d) => ['external', 'leased_in'].includes(d.ownership_type)
+  && (d.status === 'external_reference' || !ctx.kennelsById.get(d.kennel_id)?.is_own_kennel);
+
 // The one kennel to silently prefill kennel_id with, when exactly one of the
 // user's own kennels exists (Own-Kennel Identity addendum §4). With zero or
 // 2+ own kennels, the field is left for the user to pick/leave blank.
@@ -304,7 +310,7 @@ function renderView() {
       ${row('Country of origin', esc(countryOfOrigin(d)))}
       ${row('Microchip', esc(d.microchip_id))}
       ${row('URL', d.url ? `<a href="${esc(safeHref(d.url))}" target="_blank" rel="noopener noreferrer">${esc(d.url)}</a>${editionFlags.waitlist && d.photos_online ? ' <span class="badge badge-blue">Shown on waitlist pages</span>' : ''}` : '')}
-      ${websiteLinkOffered() && (d.show_on_website || d.heats_online) ? row('Your website', `${d.show_on_website ? '<span class="badge badge-blue">Shown on website</span> ' : ''}${d.heats_online ? '<span class="badge badge-neutral">Heats shown</span>' : ''}`) : ''}
+      ${websiteLinkOffered() && !goesWithLitters(d) && (d.show_on_website || d.heats_online) ? row('Your website', `${d.show_on_website ? '<span class="badge badge-blue">Shown on website</span> ' : ''}${d.heats_online ? '<span class="badge badge-neutral">Heats shown</span>' : ''}`) : ''}
       ${row('Sire', dogLink(d.sire_id))}
       ${row('Dam', dogLink(d.dam_id))}
       ${row('Litter', d.litter_id ? `<a href="litter.html?id=${encodeURIComponent(d.litter_id)}">${esc(litterLabel(d.litter_id) || 'View litter')}</a>` : '')}
@@ -381,7 +387,7 @@ function renderEdit() {
       ${field('Microchip', `<input id="f-microchip_id" type="text" value="${esc(d.microchip_id)}">`)}
       ${field('URL', `<input id="f-url" type="url" value="${esc(d.url || '')}" placeholder="https://…">`, { hint: 'A link to this dog\'s photos (an album, a gallery page).' })}
       ${editionFlags.waitlist ? field('Photos online', `<label class="check-inline"><input id="f-photos_online" type="checkbox"${d.photos_online ? ' checked' : ''}> Show the URL as a photos link on waitlist pages</label>`, { hint: 'Families see it as a parent of a litter (public list and family pages) and as a pup on their turn or their pick. Off until you tick it.' }) : ''}
-      ${websiteLinkOffered() ? field('Your website', `<label class="check-inline"><input id="f-show_on_website" type="checkbox"${d.show_on_website ? ' checked' : ''}> Show on website</label><label class="check-inline"><input id="f-heats_online" type="checkbox"${d.heats_online ? ' checked' : ''}> Her coming heats may show (the month only)</label>`, { hint: 'This dog gets a page on your KennelPort website when you next press Update website (Settings). Heats are for a dam: each heat you log ahead shows as its month until a pairing takes its place.' }) : ''}
+      ${websiteLinkOffered() && goesWithLitters(d) ? field('Your website', '<span>On your website with the litters and pairings you show</span>', { hint: 'A sire or dam from another kennel gets a page when you press Update website, and comes off with the last litter or pairing. Archive this dog to leave it off.' }) : websiteLinkOffered() ? field('Your website', `<label class="check-inline"><input id="f-show_on_website" type="checkbox"${d.show_on_website ? ' checked' : ''}> Show on website</label><label class="check-inline"><input id="f-heats_online" type="checkbox"${d.heats_online ? ' checked' : ''}> Her coming heats may show (the month only)</label>`, { hint: 'This dog gets a page on your KennelPort website when you next press Update website (Settings). Heats are for a dam: each heat you log ahead shows as its month until a pairing takes its place.' }) : ''}
       ${field('Ownership', `<select id="f-ownership_type">${vocabOptions(ownershipOffered(editionFlags, ctx.original?.ownership_type), d.ownership_type, 'Select…')}</select>`, { required: true, hint: d.ownership_type === 'fostered' ? 'A pup from a foster litter, yours to sell. It goes on this litter\'s kennel, its waitlist and its website. The foster partner is the owner.' : '' })}
       ${field('Status', `<select id="f-status">${vocabOptions(editionFlags.fullDogStatuses ? DOG_STATUS : DOG_STATUS.filter((o) => ['puppy', 'active_breeding', 'retired_breeding', 'deceased'].includes(o.value)), d.status, 'Select…')}</select>`, { required: true })}
       ${d.status === 'puppy' ? field('Disposition', `<select id="f-disposition">${vocabOptions(DISPOSITION, d.disposition || 'undecided')}</select>`, { hint: 'Keeping this puppy or offering it? Drives the prospective-families view. Puppy-only — clears when Status moves past Puppy.' }) : ''}

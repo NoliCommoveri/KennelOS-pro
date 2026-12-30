@@ -169,10 +169,10 @@ async function askWhatsMissing(chat, kennel) {
     items: g.accounts,
     label: (a) => `<span><strong>${esc(a.name)}</strong>${a.referral_code ? ` <span class="muted">· code ${esc(a.referral_code)}</span>` : ''}</span>`
   });
-  // Co-owned dogs (KennelPort's Co_Owned_Dogs_Plan.md): the kennels their co-owners
-  // belong to are named only once she says so, one kennel at a time; unticked to begin.
+  // Co-owned dogs (KennelPort's Co_Owned_Dogs_Plan.md) and the outside dogs that go with
+  // her litters: the kennels their co-owners or owners belong to are named only once she says so, one kennel at a time; unticked to begin.
   picked.kennels = await askGroup(chat, {
-    title: `${one(g.partnerKennels, 'A co-owner of one of your dogs belongs to a kennel', `Co-owners of your dogs belong to ${plural(g.partnerKennels.length, 'kennel')}`)} your website doesn't name. Name ${one(g.partnerKennels, 'it', 'them')}? Your website shows only the kennel's name and website, with a logo you add there; never the people.`,
+    title: `${one(g.partnerKennels, 'A kennel', plural(g.partnerKennels.length, 'kennel'))} behind your co-owned dogs or outside studs and dams ${one(g.partnerKennels, 'isn\'t', 'aren\'t')} named on your website. Name ${one(g.partnerKennels, 'it', 'them')}? Your website shows only the kennel's name and website, never the people.`,
     items: g.partnerKennels,
     label: (k) => `<span><strong>${esc(k.kennel_name)}</strong>${k.website ? ` <span class="muted">· ${esc(k.website)}</span>` : ''}</span>`,
     ticked: false,

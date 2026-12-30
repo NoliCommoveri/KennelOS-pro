@@ -65,7 +65,7 @@ function editRow(k) {
         <div class="field"><label>Website</label><input id="e-website" type="url" value="${esc(k.website || '')}" placeholder="https://…"></div>
         <div class="field field-wide"><label class="check-inline"><input id="e-own" type="checkbox"${k.is_own_kennel ? ' checked' : ''}> This is one of my own kennels</label></div>
         ${websiteLinkOffered() && !k.is_own_kennel ? `<div class="field field-wide"><label class="check-inline"><input id="e-name-on-website" type="checkbox"${k.name_on_website ? ' checked' : ''}> Name this kennel on my website</label>
-          <span class="field-hint">For a dog you co-own with someone from this kennel: your KennelPort website names the kennel, with its website, on the dog's page and under Co-owned. Only the kennel, never the people. Off until you tick it.</span></div>` : ''}
+          <span class="field-hint">For a dog you co-own with this kennel, or its stud or dam in a litter you show: your KennelPort website names the kennel, with its website, on the dog's page. Only the kennel, never the people. Off until you tick it.</span></div>` : ''}
       </div>
       <p class="field-hint">Preferred tests and lifecycle nudges live on the kennel's own page — use <strong>Open →</strong>.</p>
       <div class="form-actions">
