@@ -113,6 +113,16 @@ function normalize(data) {
   };
 }
 
+// One bill shared evenly: `count` amounts, to the cent, that add up to exactly
+// `total`; any odd cents go one each to the first ones. The event form's Total
+// cost, when an event is logged for several dogs at once.
+export function splitBill(total, count) {
+  const cents = Math.round(Number(total) * 100);
+  const share = Math.floor(cents / count);
+  const odd = cents - share * count;
+  return Array.from({ length: count }, (_, i) => (share + (i < odd ? 1 : 0)) / 100);
+}
+
 export const expenseRepo = {
   ...base,
 

@@ -18,7 +18,7 @@
 // `prefill.event_date` seeds a new event's date.
 import { HistoryEvent, doneReminderChanges } from '../data/eventRepo.js';
 import { TEST_TYPE_FIELDS, testResultSuggestions } from '../data/healthTestLog.js';
-import { expenseRepo } from '../data/expenseRepo.js';
+import { expenseRepo, splitBill } from '../data/expenseRepo.js';
 import { contactRepo } from '../data/contactRepo.js';
 import { kennelRepo } from '../data/kennelRepo.js';
 import { eventTypesFor, descriptor, EVENT_TYPES, EXPENSE_CATEGORIES, defaultExpenseCategoryFor, TITLE_TRACKS, CONTACT_TYPE, RELATED_CONTACT_ROLE } from '../data/vocab.js';
@@ -295,6 +295,15 @@ export async function openEventForm(opts) {
     return sharedHtml + perTargetHtml;
   }
 
+  // Under Total cost, when logging for several: what each one's share comes to.
+  function splitHint() {
+    const count = cascadeChecked.size;
+    const total = Number(draft.cost);
+    if (count < 2 || !(total > 0)) return 'The whole bill, split evenly between them (leave blank for none).';
+    const shares = splitBill(total, count);
+    return `Split evenly: ${shares[0] === shares[count - 1] ? '' : 'about '}$${shares[0].toFixed(2)} each for ${count}.`;
+  }
+
   // With a role (a vet, a handler), contacts already carrying it are listed
   // first in their own group; everyone else stays pickable below.
   function contactOptions(current, role, label) {
@@ -362,8 +371,8 @@ export async function openEventForm(opts) {
       <div id="ef-details">${detailFieldsHtml(typeDef)}</div>
       <div class="form-grid" style="margin-top:14px;">
         <div class="field"><label>Reminder date</label><input id="ef-reminder" type="date" value="${esc(draft.reminder_date)}"></div>
-        <div class="field"><label>Cost</label><input id="ef-cost" type="number" step="0.01" min="0" value="${esc(draft.cost)}">
-          <span class="field-hint">Logged to Financials against this ${esc(subjectType)}${linkedExpense ? '' : ' (leave blank for none)'}.</span></div>
+        <div class="field"><label>${isCascade ? 'Total cost' : 'Cost'}</label><input id="ef-cost" type="number" step="0.01" min="0" value="${esc(draft.cost)}">
+          <span class="field-hint" id="ef-cost-hint">${isCascade ? esc(splitHint()) : `Logged to Financials against this ${esc(subjectType)}${linkedExpense ? '' : ' (leave blank for none)'}.`}</span></div>
         <div class="field"><label>Cost category</label>
           <select id="ef-cost-category">${EXPENSE_CATEGORIES.map((c) => `<option value="${esc(c.value)}"${c.value === draft.expenseCategory ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}</select></div>
         <div class="field field-wide"><label>Notes</label><textarea id="ef-notes">${esc(draft.notes)}</textarea></div>
@@ -420,6 +429,8 @@ export async function openEventForm(opts) {
       });
     }
     if (isCascade) {
+      const showSplit = () => { modal.querySelector('#ef-cost-hint').textContent = splitHint(); };
+      modal.querySelector('#ef-cost').addEventListener('input', (e) => { draft.cost = e.target.value; showSplit(); });
       modal.querySelectorAll('[data-cascade-target]').forEach((cb) => {
         cb.addEventListener('change', (e) => {
           captureInputs();
@@ -428,7 +439,7 @@ export async function openEventForm(opts) {
           // Only re-render when the current type has per-target fields (their
           // rows track which puppies are checked); other types' shared fields
           // don't depend on the checked set, so skip the redraw for those.
-          if (PER_TARGET_CASCADE_FIELDS[draft.event_type]?.length) render();
+          if (PER_TARGET_CASCADE_FIELDS[draft.event_type]?.length) render(); else showSplit();
         });
       });
     }
@@ -572,10 +583,11 @@ export async function openEventForm(opts) {
             details: perTargetKeys.length ? { ...draft.details, ...(draft.perTargetDetails[id] || {}) } : draft.details
           }))
         );
-        // One linked expense per created event when a cost was entered (each
-        // puppy gets its own ledger row for the same amount/category).
+        // The cost is the whole bill: each event gets its even share as its own
+        // linked expense, and the shares add up to the bill.
         if (amount != null) {
-          await Promise.all(saved.map((ev) => writeLinkedExpense(ev, subjectType, ev.subject_id, amount, draft)));
+          const shares = splitBill(amount, saved.length);
+          await Promise.all(saved.map((ev, i) => writeLinkedExpense(ev, subjectType, ev.subject_id, shares[i], draft)));
         }
       } else {
         const payload = { ...basePayload, subject_id: subjectId };
