@@ -17,7 +17,7 @@ import { saleRepo } from '../data/saleRepo.js';
 import { getSaleStatement } from '../data/incomeView.js';
 import {
   paymentStatement, saleCharges, cleanSchedule, defaultSchedule, readSchedule, scheduleFromSaved, newPayment, paymentsWith,
-  addedFees, paidInFullOffer, paidInFullChanges, finalDueDate, scheduleSummary, coversText, sharesText, duePieces, chargesToward, towardKeys, dueToward,
+  addedFees, paidInFullOffer, paidInFullChanges, paidMarkAfter, finalDueDate, scheduleSummary, coversText, sharesText, duePieces, chargesToward, towardKeys, dueToward,
   cleanPriority, SCHEDULE_MAX, chargePieces, sameDayPairs, outOfOrderAt, inDateOrder, combineRows
 } from '../data/paymentSchedule.js';
 import { SCHEDULE_DUE, SCHEDULE_COVERS, PAYMENT_METHODS, RELEASED_SALE_STATUSES } from '../data/vocab.js';
@@ -25,7 +25,7 @@ import { saleExtraCharges, paymentFeeChargeBack, chargesWithPaymentFee, paymentF
 import { editionFlags } from '../data/editionConfig.js';
 import { payGroups, methodNames, stageOfNext } from '../data/payMethods.js';
 import { ownDiscounts, ownDiscountAmount, suggestedDiscounts, methodSavings, methodDiscount, discountForPayment, discountsWith, DISCOUNT_LABEL_MAX } from '../data/discounts.js';
-import { esc, fmtDate, fmtMoney, todayYMD, confirmModal } from './ui.js';
+import { esc, fmtDate, fmtMoney, todayYMD, confirmModal, alertModal } from './ui.js';
 
 const STATUS_BADGE = {
   met: ['badge-green', 'Paid'],
@@ -241,12 +241,22 @@ export function openDiscountDialog({ loaded, kennel, preset = '' }) {
   });
 }
 
+// What taking money off a sale does to its paid-in-full mark (paidMarkAfter), after `says`,
+// what it does otherwise.
+function markLine(mark, says) {
+  if (!mark) return says;
+  return mark.changes ? `${says} The sale is no longer marked paid in full: ${fmtMoney(mark.owed)} is owed.`
+    : 'The sale stays marked paid, so it still shows nothing owed. If they owe you money, change its status and Balance paid date in Edit.';
+}
+
 async function removeDiscount(loaded, id) {
   const sale = loaded.sale;
   const d = (sale.discounts || []).find((x) => x && x.id === id);
   if (!d) return false;
-  if (!(await confirmModal({ title: `Remove "${d.label}"?`, message: `${fmtMoney(d.amount)} goes back onto what they owe.`, confirmLabel: 'Remove', danger: true }))) return false;
-  await saleRepo.update(sale.id, { discounts: discountsWith(sale, { id }, { remove: true }) });
+  const changes = { discounts: discountsWith(sale, { id }, { remove: true }) };
+  const mark = paidMarkAfter(sale, { ...sale, ...changes }, loaded.opts);
+  if (!(await confirmModal({ title: `Remove "${d.label}"?`, message: markLine(mark, `${fmtMoney(d.amount)} goes back onto what they owe.`), confirmLabel: 'Remove', danger: true }))) return false;
+  await saleRepo.update(sale.id, { ...changes, ...(mark?.changes || {}) });
   return true;
 }
 
@@ -656,6 +666,9 @@ export function openPaymentDialog({ loaded, accounts = [], payment = null, offId
     // Asked once the dialog has closed: this payment's fee charged back onto the last
     // payment, then, everything paid → mark it paid in full?
     if (ok && saved && added) saved = await offerPaymentFeeChargeBack(saved, added, accounts.find((a) => a.id === added.account_id));
+    // An amount lowered on a sale marked paid in full: savePayment took the mark off.
+    const mark = ok && saved && payment ? paidMarkAfter(loaded.sale, saved, loaded.opts) : null;
+    if (mark) await alertModal({ title: mark.changes ? 'No longer paid in full' : 'Still marked paid', message: markLine(mark, 'The payment is changed.') });
     if (ok && saved) await offerPaidInFull(saved);
     return ok;
   });
@@ -701,7 +714,8 @@ async function savePayment(loaded, rec, before, account = null, discounts = unde
     }
   }
   const changes = { payments: paymentsWith(sale, rec), ...(extra !== had ? { extra_charges: extra } : {}), ...(discounts !== undefined ? { discounts } : {}) };
-  return saleRepo.update(sale.id, changes);
+  const mark = before ? paidMarkAfter(sale, { ...sale, ...changes }, loaded.opts) : null;
+  return saleRepo.update(sale.id, { ...changes, ...(mark?.changes || {}) });
 }
 
 // The step a payment marked paid, unmarked (it's being changed or removed).
@@ -718,10 +732,14 @@ async function removePayment(loaded, id) {
   if (!payment) return false;
   const fee = (Array.isArray(sale.extra_charges) ? sale.extra_charges : []).find((x) => x?.fee_for === paymentFeeFor(id));
   const disc = discountForPayment(sale, id);
-  if (!(await confirmModal({ title: `Remove the ${fmtMoney(payment.amount)} payment?`, message: `Received ${fmtDate(payment.date)}. It no longer counts toward what they owe.${fee ? ` Its fee charged back (${fmtMoney(fee.amount)}) comes off too.` : ''}${disc ? ` Its ${disc.label} (${fmtMoney(disc.amount)}) goes with it.` : ''}`, confirmLabel: 'Remove', danger: true }))) return false;
   const had = Array.isArray(sale.extra_charges) ? sale.extra_charges : [];
   const extra = chargesWithPaymentFee({ ...sale, extra_charges: unmarkStep(had, payment) }, id, null);
-  await saleRepo.update(sale.id, { payments: paymentsWith(sale, { id }, { remove: true }), ...(extra !== had ? { extra_charges: extra } : {}), ...(disc ? { discounts: discountsWith(sale, disc, { remove: true }) } : {}) });
+  const changes = { payments: paymentsWith(sale, { id }, { remove: true }), ...(extra !== had ? { extra_charges: extra } : {}), ...(disc ? { discounts: discountsWith(sale, disc, { remove: true }) } : {}) };
+  // The payment that made it paid in full: the mark goes with it.
+  const mark = paidMarkAfter(sale, { ...sale, ...changes }, loaded.opts);
+  const says = markLine(mark, 'It no longer counts toward what they owe.');
+  if (!(await confirmModal({ title: `Remove the ${fmtMoney(payment.amount)} payment?`, message: `Received ${fmtDate(payment.date)}. ${says}${fee ? ` Its fee charged back (${fmtMoney(fee.amount)}) comes off too.` : ''}${disc ? ` Its ${disc.label} (${fmtMoney(disc.amount)}) goes with it.` : ''}`, confirmLabel: 'Remove', danger: true }))) return false;
+  await saleRepo.update(sale.id, { ...changes, ...(mark?.changes || {}) });
   return true;
 }
 

@@ -1323,6 +1323,35 @@ export const confirmSideDeposit = atomic(async function confirmSideDeposit(saleI
   return finishTurn(result, entry.kennel_id, date, released.voided.length ? 'accepted' : 'left');
 });
 
+// Families whose deposit is in but who were never placed: it was recorded on the sale
+// itself (its status in Edit, Mark paid in full, delivered) instead of with Deposit
+// received. Left alone they keep their place in line and are offered another pup. Each is
+// placed exactly as Deposit received does it: a side sale's family (confirmSideDeposit), or
+// one with a pick waiting in their turn (confirmDeposit). An active family with a live sale
+// past its deposit is always this case: every way back onto the list ends the sale first.
+// `saleId`: only that sale. → [{ entry_id, dog_id, sale_id, result }], placed now.
+export async function placePaidFamilies({ saleId = null } = {}) {
+  const placed = [];
+  const isIn = (s) => Boolean(s) && !s.is_archived && s.status !== 'deposit_pending' && !RELEASED_SALE_STATUSES.includes(s.status);
+  const sales = (saleId ? [await saleRepo.getById(saleId)] : await saleRepo.getAll()).filter(isIn);
+  if (!sales.length) return placed;
+  const picks = (await waitlistOfferRepo.getAll()).filter((o) => !o.is_archived && isAwaitingDeposit(o) && o.sale_id);
+  for (const sale of sales) {
+    const pick = picks.find((o) => o.sale_id === sale.id && o.chosen_dog_id === sale.dog_id);
+    const entry = pick || sale.side_entry_id ? await waitlistEntryRepo.getById(pick ? pick.entry_id : sale.side_entry_id) : null;
+    if (!entry || entry.is_archived || entry.off_list || entry.status !== 'active') continue;
+    const paid = {
+      paidDate: sale.deposit_date || sale.balance_paid_date || null,
+      discount: (sale.discounts || []).find((d) => d?.payment_id === 'deposit') || null
+    };
+    try {
+      const result = pick ? await confirmDeposit(pick.id, paid) : await confirmSideDeposit(sale.id, paid);
+      placed.push({ entry_id: entry.id, dog_id: sale.dog_id, sale_id: sale.id, result });
+    } catch (e) { console.warn('KennelOS: placing a family whose deposit is in', e); }
+  }
+  return placed;
+}
+
 // Mark a side sale in order or not (owner, 2026-11-22): in order, the public list
 // shows the family as a turn sale ("Pup selected"); not, a plain row with their
 // answers, so nobody can tell a pup was sold out of order. Any side sale not ended.
@@ -1607,14 +1636,15 @@ export const endEmptiedTurns = atomic(async function endEmptiedTurns({ kennelId 
   return result;
 });
 
-// Started once per page (app.js) where the waitlist is on: ends emptied turns
+// Started once per page (app.js) where the waitlist is on: places families whose deposit
+// is in (placePaidFamilies, told through `onPlaced`), then ends emptied turns
 // (endEmptiedTurns) shortly after any change to her data, wherever it was made (the
 // Dog, Sale and Litter pages, Tidy up, the check-ins, Kels), and once on load for a
 // change made on another device. `busy()`: true while a dialog is open; the check
 // waits for it to close, so it never lands on top of one. `onEnded(result)`: called
 // when a turn ended, so the page can tell her (who's next, who to contact).
 // Returns a stop function.
-export function watchEmptiedTurns({ win = globalThis, onEnded = () => {}, busy = () => false, delay = 1500 } = {}) {
+export function watchEmptiedTurns({ win = globalThis, onEnded = () => {}, onPlaced = () => {}, busy = () => false, delay = 1500 } = {}) {
   let timer = null;
   let running = false;
   const schedule = (wait = delay) => {
@@ -1626,6 +1656,8 @@ export function watchEmptiedTurns({ win = globalThis, onEnded = () => {}, busy =
     if (running || busy()) { schedule(); return; }
     running = true;
     try {
+      const placed = await placePaidFamilies();
+      if (placed.length) await onPlaced(placed);
       const r = await endEmptiedTurns();
       if (r.ended.length) await onEnded(r);
     } catch { /* tried again after the next change */ } finally { running = false; }

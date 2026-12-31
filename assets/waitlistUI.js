@@ -921,6 +921,22 @@ export async function creditDialog({ entry, name, credit = null }) {
 // started by app.js after any change to her data): whose turn, and who holds the
 // turn now or is next, so she knows who to contact. Never silent.
 export async function reportEmptiedTurns(result) {
+  const { words } = await changeWords();
+  const lines = describeOfferChanges(result, words);
+  if (!lines.length) return;
+  await alertModal({ title: result.ended.length === 1 ? 'A turn ended: no pup left in it' : 'Turns ended: no pup left in them', message: lines.join('\n\n') });
+}
+
+// Families placed because their deposit is in on the sale (waitlistActions.placePaidFamilies):
+// who, with which pup, and what it changed for anyone else.
+export async function reportPlacedFamilies(placed) {
+  const { words, pupOf } = await changeWords();
+  const lines = placed.flatMap((p) => [`${words.nameOf(p.entry_id)}'s deposit is in, so ${pupOf(p.dog_id)} is theirs.`, ...describeOfferChanges(p.result || {}, words)]);
+  await alertModal({ title: placed.length === 1 ? `${words.nameOf(placed[0].entry_id)} is placed` : `${placed.length} families are placed`, message: lines.join('\n\n') });
+}
+
+// The names describeOfferChanges needs, read fresh.
+async function changeWords() {
   const [{ litterLabel }, entries, contacts, litters, dogs] = await Promise.all([
     import('../data/litterCheckin.js'),
     waitlistEntryRepo.getAll({ includeArchived: true }),
@@ -932,13 +948,12 @@ export async function reportEmptiedTurns(result) {
   const contactsById = new Map(contacts.map((c) => [c.id, c]));
   const littersById = new Map(litters.map((l) => [l.id, l]));
   const dogsById = new Map(dogs.map((d) => [d.id, d]));
-  const lines = describeOfferChanges(result, {
+  const words = {
     nameOf: (id) => { const e = entriesById.get(id); return e ? entryName(e, contactsById.get(e.contact_id)) : 'A family'; },
     litterOf: (id) => (littersById.get(id) ? litterLabel(littersById.get(id), dogsById) : 'A litter'),
     fmtDate
-  });
-  if (!lines.length) return;
-  await alertModal({ title: result.ended.length === 1 ? 'A turn ended: no pup left in it' : 'Turns ended: no pup left in them', message: lines.join('\n\n') });
+  };
+  return { words, pupOf: (id) => dogsById.get(id)?.call_name || 'the pup' };
 }
 
 // After a pickup time is booked (her approval of their request, or her own booking),

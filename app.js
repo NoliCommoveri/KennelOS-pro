@@ -319,14 +319,16 @@ async function boot() {
   // Her waitlist closed dates more than 7 days past drop off by themselves. And a
   // family's turn left with no pup in it (she kept the pup, it went on Health hold,
   // died or was sold) ends shortly after the change, never as a pass; the page
-  // tells her whose and who's next (waitlistActions.watchEmptiedTurns).
+  // tells her whose and who's next (waitlistActions.watchEmptiedTurns). The same check
+  // places a family whose deposit was recorded on their sale.
   // Not while the app is read-only (the Demo, the tour): both write.
   if (editionFlags.waitlist && !isReadOnly()) {
     import('./data/waitlistActions.js').then((m) => {
       m.tidyClosedDates().catch(() => {});
       m.watchEmptiedTurns({
         busy: () => Boolean(document.querySelector('.modal-overlay')),
-        onEnded: (r) => import('./assets/waitlistUI.js').then((ui) => ui.reportEmptiedTurns(r))
+        onEnded: (r) => import('./assets/waitlistUI.js').then((ui) => ui.reportEmptiedTurns(r)),
+        onPlaced: (list) => import('./assets/waitlistUI.js').then((ui) => ui.reportPlacedFamilies(list))
       });
     }).catch(moduleFailed);
   }

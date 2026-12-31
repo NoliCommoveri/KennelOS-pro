@@ -1293,6 +1293,18 @@ async function doSave() {
     // A family on her list: say what it did for them, and offer Review sale & send.
     if (listed) await afterListedSale(listed);
 
+    // The deposit recorded here, not with Deposit received on their page: a waitlist
+    // family is placed the same way.
+    if (!isNew && depositIn && editionFlags.waitlist) {
+      const { placePaidFamilies } = await import('../data/waitlistActions.js');
+      const placed = await placePaidFamilies({ saleId: saved.id });
+      if (placed.length) {
+        saved = await saleRepo.getById(saved.id);
+        const { reportPlacedFamilies } = await import('../assets/waitlistUI.js');
+        await reportPlacedFamilies(placed);
+      }
+    }
+
     // Any other new sale → offer to update the dog's disposition, defaulting to Placed.
     if (isNew && !listed) {
       await promptDisposition(saved, {

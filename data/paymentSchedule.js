@@ -1058,6 +1058,21 @@ export const paidInFullChanges = (sale, date) => ({
   ...(['deposit_pending', 'deposit_paid'].includes(sale?.status) ? { status: 'paid_in_full' } : {})
 });
 
+// A sale marked paid in full (or Delivered) whose money changes: a payment removed or
+// lowered, a discount taken off. The mark fills in whatever isn't covered, so without this
+// the sale would still say paid. `after`: the sale with the change, `opts` its statement's.
+// → null (not marked, or what's left still covers it), else { owed, changes }:
+//   changes   writes that take the mark off, when the money on the sale was what covered it
+//   null      the mark stays (Delivered, or she marked it paid beyond the money recorded)
+export function paidMarkAfter(before, after, opts = {}) {
+  if (!before || !balancePaid(before) || RELEASED_SALE_STATUSES.includes(before.status)) return null;
+  const owedOf = (s) => paymentStatement({ ...s, status: 'deposit_paid', balance_paid_date: null }, opts).remaining;
+  const owed = owedOf(after);
+  if (!(owed > 0)) return null;
+  if (before.status === 'delivered' || owedOf(before) > 0) return { owed, changes: null };
+  return { owed, changes: { balance_paid_date: null, ...(before.status === 'paid_in_full' ? { status: 'deposit_paid' } : {}) } };
+}
+
 // The final payment's date (the schedule's last), for the sale's balance_due_date.
 export const finalDueDate = (statement) => statement?.dueDates?.[statement.dueDates.length - 1]?.date || null;
 
