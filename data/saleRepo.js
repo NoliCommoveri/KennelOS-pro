@@ -4,7 +4,7 @@
 // is a fact worth keeping (Data Model v3 §5.6). Buyer is a Contact; there is no
 // Buyer table (v3 §5.5).
 import { db } from './db.js';
-import { makeRepo } from './repoBase.js';
+import { makeRepo, requireFields, notFound } from './repoBase.js';
 import { SALE_REFERENCES } from './referenceRegistry.js';
 import { assertOwnKennel } from './kennelScope.js';
 import { contactRepo } from './contactRepo.js';
@@ -13,36 +13,37 @@ import { editionFlags } from './editionConfig.js';
 
 const base = makeRepo('sales', SALE_REFERENCES);
 
-const REQUIRED_FIELDS = ['dog_id', 'buyer_contact_id', 'registration_type', 'status'];
+const REQUIRED_FIELDS = {
+  dog_id: 'Choose the dog.',
+  buyer_contact_id: 'Choose the buyer.',
+  registration_type: 'Registration is required.',
+  status: 'Status is required.'
+};
 
 // Statuses that close a sale out (vocab.js, with the isOpenSale predicate that
 // membership, the companion bundle and the waitlist all share).
 export { TERMINAL_SALE_STATUSES } from './vocab.js';
 
 function validateSale(candidate) {
-  for (const f of REQUIRED_FIELDS) {
-    if (candidate[f] == null || candidate[f] === '') {
-      throw new Error(`Sale: "${f}" is required.`);
-    }
-  }
+  requireFields(candidate, REQUIRED_FIELDS);
   // No hard blocks beyond required fields — a "returned" sale stays visible on
   // the dog's record (status records what happened; archive only hides).
   // `end_reason`, when given, must be one of the status's reasons (vocab
   // SALE_END_REASON). The Sale form requires one for voided/returned; the repo
   // doesn't, so older returns and imports without one still save.
   if (candidate.end_reason && !saleEndReasonsFor(candidate.status).some((r) => r.value === candidate.end_reason)) {
-    throw new Error(`Sale: "${candidate.end_reason}" isn't a reason for a ${candidate.status} sale.`);
+    throw new Error(`Choose why the sale was ${candidate.status}.`);
   }
   // A refund (review K10-11): an amount of 0 or more, and a YYYY-MM-DD date.
   const refund = candidate.refund_amount;
   if (refund != null && refund !== '' && !(Number(refund) >= 0)) {
-    throw new Error('Sale: the refund must be an amount of 0 or more.');
+    throw new Error('The refund must be an amount of 0 or more.');
   }
   if (candidate.deposit_due_date && !/^\d{4}-\d{2}-\d{2}$/.test(candidate.deposit_due_date)) {
-    throw new Error('Sale: the deposit due date must be a date (YYYY-MM-DD).');
+    throw new Error('The deposit due date isn\'t a date. Pick it again.');
   }
   if (candidate.refund_date && !/^\d{4}-\d{2}-\d{2}$/.test(candidate.refund_date)) {
-    throw new Error('Sale: the refund date must be a date (YYYY-MM-DD).');
+    throw new Error('The refund date isn\'t a date. Pick it again.');
   }
 }
 
@@ -88,7 +89,7 @@ export const saleRepo = {
     // Kennel scope (Multi-Kennel Scope Spec §4.3) — the sale inherits the kennel of
     // the dog being placed, so a kennel-B dog sold while scoped to A still files
     // under B.
-    await assertOwnKennel(data.kennel_id, 'Sale');
+    await assertOwnKennel(data.kennel_id);
     data = await withNewCover(data);
     const saved = await base.create(data);
     // Auto-tag the referral source as a Buyer referrer (a stored role on the
@@ -100,7 +101,7 @@ export const saleRepo = {
 
   async update(id, changes) {
     const existing = await db.sales.get(id);
-    if (!existing) throw new Error(`sales: no record with id ${id}`);
+    if (!existing) throw notFound('sales');
     const raw = { ...existing, ...changes };
     let merged = withEndReason(raw);
     if (merged !== raw) changes = { ...changes, end_reason: null, end_note: null };

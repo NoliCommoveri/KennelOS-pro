@@ -515,6 +515,19 @@ export function timeLabel(t) {
   return `${h % 12 || 12}:${t.slice(3)} ${h < 12 ? 'am' : 'pm'}`;
 }
 // A deadline for her pages: the date as `fmt` writes it, then the time when it has one.
+// Who a line of a family's activity is from (waitlistActions.addFamilyActivity), read from
+// its id so lines saved by any version count: 'you' (a sale she recorded, linked or
+// cancelled: never news to her), 'kennelos' (what followed from something else, or the
+// server's moves), else 'family'.
+export function activityBy(m) {
+  const id = String(m?.id || '');
+  if (m?.from === 'breeder' || /^(side-sale-(?!cancel-)|sale-)/.test(id)) return 'you';
+  if (m?.from === 'server' || /^(side-sale-cancel|prepass-turn|pick-released|turn-emptied)-/.test(id)) return 'kennelos';
+  return 'family';
+}
+// The lines and messages she hasn't seen, her own actions left out.
+export const unreadActivity = (entry) => (entry?.messages || []).filter((m) => !m.read && activityBy(m) !== 'you');
+
 export const deadlineLabel = (date, time, fmt = (d) => d) => (date ? `${fmt(date)}${isTimeOfDay(time) ? `, ${timeLabel(time)}` : ''}` : '');
 
 // The first day on or after `ymd` that she's open (her open days and closed

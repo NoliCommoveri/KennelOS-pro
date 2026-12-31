@@ -12,7 +12,7 @@
 // always allowed; its own FKs (event_id, subject_id) are guarded on their targets
 // via referenceRegistry.js.
 import { db } from './db.js';
-import { makeRepo } from './repoBase.js';
+import { makeRepo, notFound } from './repoBase.js';
 import { EXPENSE_REFERENCES } from './referenceRegistry.js';
 import { EXPENSE_SUBJECT_TYPES, defaultExpenseCategoryFor } from './vocab.js';
 import { getExpensesMigrated, markExpensesMigrated, markDataChanged, hasSampleData } from './settings.js';
@@ -43,8 +43,7 @@ export function mileageAmount(miles, rate) {
 
 function validateExpense(candidate) {
   if (!SUBJECT_TYPES.includes(candidate.subject_type)) {
-    const labels = EXPENSE_SUBJECT_TYPES.map((s) => s.label).join(', ');
-    throw new Error(`Attached-to type must be one of: ${labels}.`);
+    throw new Error('Choose what this expense is attached to.');
   }
   if (candidate.subject_id == null || candidate.subject_id === '') {
     throw new Error('Subject is required.');
@@ -56,7 +55,7 @@ function validateExpense(candidate) {
   // in normalize(), so the amount check below runs against the computed value.
   if (candidate.miles != null) {
     const m = Number(candidate.miles);
-    if (!Number.isFinite(m) || m < 0) throw new Error('Miles must be a non-negative number.');
+    if (!Number.isFinite(m) || m < 0) throw new Error('Miles must be 0 or more.');
     const r = Number(candidate.mileage_rate);
     if (candidate.mileage_rate == null || !Number.isFinite(r) || r < 0) {
       throw new Error('A mileage entry needs a rate per mile.');
@@ -64,9 +63,9 @@ function validateExpense(candidate) {
   }
   const n = Number(candidate.amount);
   if (candidate.amount == null || candidate.amount === '' || !Number.isFinite(n)) {
-    throw new Error('Amount must be a number.');
+    throw new Error('Enter the amount as a number.');
   }
-  if (n < 0) throw new Error('Amount cannot be negative.');
+  if (n < 0) throw new Error('The amount can\'t be negative.');
 }
 
 // Normalize the money/category fields the same way on create and update, so a
@@ -137,7 +136,7 @@ export const expenseRepo = {
 
   async update(id, changes) {
     const existing = await db.expenses.get(id);
-    if (!existing) throw new Error(`expenses: no record with id ${id}`);
+    if (!existing) throw notFound('expenses');
     const merged = normalize({ ...existing, ...changes });
     validateExpense(merged);
     return base.update(id, merged);

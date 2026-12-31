@@ -6,7 +6,7 @@
 // `Litter WHERE pairing_id = this.id` (Data Model §5.3). `stud_service_id` exists
 // in the schema but is unused/hidden until StudService lands (Stage 3 Brief scope).
 import { db } from './db.js';
-import { makeRepo } from './repoBase.js';
+import { makeRepo, requireFields, notFound } from './repoBase.js';
 import { PAIRING_REFERENCES } from './referenceRegistry.js';
 import { assertOwnKennel } from './kennelScope.js';
 
@@ -15,17 +15,18 @@ const base = makeRepo('pairings', PAIRING_REFERENCES);
 // Required to save (Stage 3 Brief §3). Softer rules — sex mismatch on sire/dam,
 // expected_due_date < planned_date — are WARN-only and live in the UI (a repo
 // can't prompt the user), exactly as the Dog repo does for its soft rules.
-const REQUIRED_FIELDS = ['sire_id', 'dam_id', 'pairing_type', 'status'];
+const REQUIRED_FIELDS = {
+  sire_id: 'Choose the sire.',
+  dam_id: 'Choose the dam.',
+  pairing_type: 'Type is required.',
+  status: 'Status is required.'
+};
 
 function validatePairing(candidate) {
-  for (const f of REQUIRED_FIELDS) {
-    if (candidate[f] == null || candidate[f] === '') {
-      throw new Error(`Pairing: "${f}" is required.`);
-    }
-  }
+  requireFields(candidate, REQUIRED_FIELDS);
   // Hard block: a dog cannot be paired with itself.
   if (candidate.sire_id === candidate.dam_id) {
-    throw new Error('Pairing: sire and dam cannot be the same dog.');
+    throw new Error('The sire and dam can\'t be the same dog.');
   }
   // sire/dam sex mismatch and expected_due_date ordering are warn-only (UI).
   // Status is NOT a locked state machine (Stage 3 Brief §3) — any value goes.
@@ -39,13 +40,13 @@ export const pairingRepo = {
     // Kennel scope (Multi-Kennel Scope Spec §4.3) — stamped by the caller, which
     // inherits it rather than guessing; the repo only refuses an absent or
     // not-our-own kennel.
-    await assertOwnKennel(data.kennel_id, 'Pairing');
+    await assertOwnKennel(data.kennel_id);
     return base.create(data);
   },
 
   async update(id, changes) {
     const existing = await db.pairings.get(id);
-    if (!existing) throw new Error(`pairings: no record with id ${id}`);
+    if (!existing) throw notFound('pairings');
     validatePairing({ ...existing, ...changes });
     return base.update(id, changes);
   },

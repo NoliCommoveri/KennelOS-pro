@@ -127,15 +127,14 @@ export { isUnplacedExpenseOf };
 // repo runs on create (spec §4.3). Kept here rather than duplicated per repo so
 // the rule — and its wording — can only be changed in one place.
 //
-// `entity` is the human label used in the thrown message ('Litter', 'Sale', …),
-// matching each repo's existing validation style. No kennel says what to do (K2-8).
+// Each message says what to do (K2-8).
 export const PICK_KENNEL_MESSAGE = 'Pick one of your kennels at the top first, then save again.';
-export async function assertOwnKennel(kennelId, entity) {
+export async function assertOwnKennel(kennelId) {
   if (!kennelId) throw new Error(PICK_KENNEL_MESSAGE);
   const kennel = await kennelRepo.getById(kennelId);
-  if (!kennel) throw new Error(`${entity}: kennel_id does not match any kennel.`);
+  if (!kennel) throw new Error('That kennel is no longer here. Pick one of yours, then save again.');
   if (!kennel.is_own_kennel) {
-    throw new Error(`${entity}: "${kennel.kennel_name}" is not one of your own kennels.`);
+    throw new Error(`${kennel.kennel_name} isn't one of your own kennels. Pick one of yours, then save again.`);
   }
 }
 

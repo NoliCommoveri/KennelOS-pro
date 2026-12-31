@@ -14,14 +14,16 @@
 // linked Dog is in DOG_REFERENCES and a linked Contact is in CONTACT_REFERENCES
 // so neither can be hard-deleted out from under a documented contract.
 import { db } from './db.js';
-import { makeRepo } from './repoBase.js';
+import { makeRepo, requireFields, notFound } from './repoBase.js';
 import { CONTRACT_REFERENCES } from './referenceRegistry.js';
 import { assertOwnKennel } from './kennelScope.js';
 import { documentRepo } from './documentRepo.js';
 
 const base = makeRepo('contracts', CONTRACT_REFERENCES);
 
-const REQUIRED_FIELDS = ['contract_type'];
+const REQUIRED_FIELDS = {
+  contract_type: 'Type is required.'
+};
 
 // Types with no linked Sale/StudService to reach a dog/contact through — these are
 // the only types related_dog_id and related_contact_id are meaningful for. Canonical
@@ -56,11 +58,7 @@ export const RESERVATION_FIELDS = ['reservation_litter_id', 'reservation_pref_se
 export const TERMINAL_CONTRACT_STATUSES = ['declined', 'cancelled', 'void'];
 
 function validateContract(candidate) {
-  for (const f of REQUIRED_FIELDS) {
-    if (candidate[f] == null || candidate[f] === '') {
-      throw new Error(`Contract: "${f}" is required.`);
-    }
-  }
+  requireFields(candidate, REQUIRED_FIELDS);
   // status is not a locked state machine (Stage4 Revision v2 §7) — any type can
   // be any status, moves in any direction, no confirmation dialogs here.
 }
@@ -111,7 +109,7 @@ export const contractRepo = {
     validateContract(record);
     // Kennel scope (Multi-Kennel Scope Spec §4.3) — inherited from whatever the
     // contract documents (its sale, stud service, or dog).
-    await assertOwnKennel(record.kennel_id, 'Contract');
+    await assertOwnKennel(record.kennel_id);
     const saved = await base.create(record);
     await fixCoverWhenSigned(saved);
     return saved;
@@ -119,7 +117,7 @@ export const contractRepo = {
 
   async update(id, changes) {
     const existing = await db.contracts.get(id);
-    if (!existing) throw new Error(`contracts: no record with id ${id}`);
+    if (!existing) throw notFound('contracts');
     const merged = normalizeLinks({ ...existing, ...changes });
     validateContract(merged);
     const normalized = Object.fromEntries(RESERVATION_FIELDS.filter((f) => f in merged).map((f) => [f, merged[f]]));

@@ -60,7 +60,7 @@ import {
   prefChangeLines, turnIdOf, turnOffers, openTurns, nextTurn, nextTurns, turnLittersFor, joinsOpenTurn, joinsOpenTurns, aheadInTheWay, undoPassHolders,
   splitPrepassed, prepassFor, prepassTargets, passReasonOf, passedBefore, lostSaleFamily, isSideSalePending, sideSaleOf, sideSaleBlocker, sideSaleIssues, answersToFit, sideSaleInOrderAt,
   turnIsEmpty, emptiedTurns, turnRespondBy, turnDeadline, joinRespondBy, onOpenDay, holdsTurn, PREPASSED_NOTE, isPrepassedRow, offerBlocker, nextOfferedTurn, entryName, isFamilyPageOnly, familyPageBlocker, familyPagePlan,
-  FAMILY_DETAIL_KEYS, isHeldPick, saleBuyerPath
+  FAMILY_DETAIL_KEYS, isHeldPick, saleBuyerPath, activityBy
 } from './waitlistRules.js';
 import { contactFromApplication, saleKennelId } from './waitlistFamilyRules.js';
 import { pulledFrom, saleBlocker } from './saleChecks.js';
@@ -1281,7 +1281,7 @@ export const recordSideSale = atomic(async function recordSideSale(entryId, { do
   });
   await addFamilyActivity(entry.id, [{
     id: `side-sale-${sale.id}`, kind: 'action',
-    body: `You recorded a side sale of ${dog.call_name} to them, deposit due ${due}.${holds ? ` ${dog.call_name} was ${prior.replace('_', ' ')}: now Available and held for them until the deposit.` : ''}`
+    body: `You recorded ${dog.call_name}'s sale to them.${holds ? ` ${dog.call_name} was ${prior.replace('_', ' ')}: now Available and held for them until the deposit.` : ''}`
   }]);
   // Money carried from a pup they lost that covers the deposit: received on the side
   // sale's date (plan §3.2a), as recordPick does.
@@ -1376,12 +1376,13 @@ export const setPayMethodsOff = atomic(async function setPayMethodsOff(entryId, 
 // family keeps their place (never a pass). A pup it held goes back to what it was.
 // → { sale, restored: the disposition restored, or null }
 // `leaving`: the family is leaving the list (releaseOpenOffers), so no place is kept.
-export const cancelSideSale = atomic(async function cancelSideSale(saleId, { date, why = 'you cancelled it', leaving = false } = {}) {
+// `auto`: it ended because of something else, so it's news to her (activityBy).
+export const cancelSideSale = atomic(async function cancelSideSale(saleId, { date, why = 'you cancelled it', leaving = false, auto = leaving } = {}) {
   const sale = await saleRepo.getById(saleId);
   if (!sale || !sale.side_entry_id) throw new Error('That isn\'t a side sale.');
   date ??= await kennelDay((await waitlistEntryRepo.getById(sale.side_entry_id))?.kennel_id);
   if (!isSideSalePending(sale)) throw new Error('Only a side sale still waiting on its deposit can be cancelled here. Open the sale to end it.');
-  const saved = await saleRepo.update(sale.id, { status: 'cancelled', notes: appendNote(sale.notes, `Side sale cancelled ${date}: ${why}.`) });
+  const saved = await saleRepo.update(sale.id, { status: 'cancelled', notes: appendNote(sale.notes, `Cancelled ${date}: ${why}.`) });
   let restored = null;
   if (sale.side_holds_pup && sale.side_prior_disposition && sale.side_prior_disposition !== 'available') {
     const dog = await dogRepo.getById(sale.dog_id);
@@ -1392,7 +1393,7 @@ export const cancelSideSale = atomic(async function cancelSideSale(saleId, { dat
   }
   const entry = await waitlistEntryRepo.getById(sale.side_entry_id);
   if (entry) {
-    await addFamilyActivity(entry.id, [{ id: `side-sale-cancel-${sale.id}`, kind: 'action', body: `The side sale was cancelled (${why}).${leaving ? '' : ' They keep their place on the list.'}` }]);
+    await addFamilyActivity(entry.id, [{ id: `${auto ? 'side-sale-cancel' : 'sale-cancelled'}-${sale.id}`, kind: 'action', body: `The sale was cancelled (${why}).${leaving ? '' : ' They keep their place on the list.'}` }]);
   }
   return { sale: saved, restored };
 });
@@ -1557,7 +1558,7 @@ async function resolveOtherClaims(dogId, { keepSaleId, date, who }) {
   for (const s of await saleRepo.getByDog(dogId)) {
     if (s.id === keepSaleId) continue;
     if (isSideSalePending(s)) {
-      const r = await cancelSideSale(s.id, { date, why: who });
+      const r = await cancelSideSale(s.id, { date, why: who, auto: true });
       out.push({ kind: 'side_cancelled', entry_id: s.side_entry_id, sale_id: s.id, restored: r.restored });
     } else if (!s.is_archived && s.status === 'deposit_pending' && !isPickSale(s)) {
       await saleRepo.update(s.id, { status: 'cancelled', notes: appendNote(s.notes, `Cancelled ${date}: ${who}.`) });
@@ -1966,14 +1967,15 @@ export const restoreAfterLostSale = atomic(async function restoreAfterLostSale(s
 export const MESSAGES_KEPT = 500;
 export const MESSAGE_MAX = 10000;
 
-// Add lines to a family's activity (by id, so the same line is never added twice).
+// Add lines to a family's activity (by id, so the same line is never added twice). Her
+// own actions are kept as read (waitlistRules.activityBy).
 // → the entry, or null when there was nothing new.
 export const addFamilyActivity = atomic(async function addFamilyActivity(entryId, items) {
   const entry = await load(entryId);
   const have = new Set((entry.messages || []).map((m) => m.id));
   const fresh = items.filter((m) => m && m.id && !have.has(m.id)).map((m) => ({
     id: String(m.id), at: m.at || nowISO(), from: m.from === 'server' ? 'server' : 'family', kind: m.kind === 'message' ? 'message' : 'action',
-    body: String(m.body ?? '').slice(0, MESSAGE_MAX), read: false
+    body: String(m.body ?? '').slice(0, MESSAGE_MAX), read: activityBy(m) === 'you'
   }));
   if (!fresh.length) return null;
   const messages = [...(entry.messages || []), ...fresh]

@@ -11,23 +11,27 @@
 // deposit-pending Sale holding the pup) while the family sends the deposit
 // (§6.5). The offer only becomes `accepted` once the deposit is in.
 import { db } from './db.js';
-import { makeRepo } from './repoBase.js';
+import { makeRepo, requireFields, notFound } from './repoBase.js';
 import { WAITLIST_OFFER_REFERENCES } from './referenceRegistry.js';
 import { assertOwnKennel } from './kennelScope.js';
 import { WAITLIST_OFFER_OUTCOME } from './vocab.js';
 
 const base = makeRepo('waitlist_offers', WAITLIST_OFFER_REFERENCES);
 
-const REQUIRED_FIELDS = ['entry_id', 'litter_id', 'kennel_id', 'offered_date', 'outcome'];
+const REQUIRED_FIELDS = {
+  entry_id: 'Choose the family.',
+  litter_id: 'Choose the litter.',
+  kennel_id: 'Pick one of your kennels at the top first, then save again.',
+  offered_date: 'Add the date the turn was offered.',
+  outcome: 'Choose how the turn ended.'
+};
 const OUTCOMES = WAITLIST_OFFER_OUTCOME.map((o) => o.value);
 
 function validateOffer(c) {
-  for (const f of REQUIRED_FIELDS) {
-    if (c[f] == null || c[f] === '') throw new Error(`Waitlist offer: "${f}" is required.`);
-  }
-  if (!OUTCOMES.includes(c.outcome)) throw new Error(`Waitlist offer: unknown outcome "${c.outcome}".`);
+  requireFields(c, REQUIRED_FIELDS);
+  if (!OUTCOMES.includes(c.outcome)) throw new Error('Choose how the turn ended from the list.');
   if (c.outcome === 'accepted' && !c.chosen_dog_id) {
-    throw new Error('Waitlist offer: an accepted offer needs the chosen pup.');
+    throw new Error('Choose the pup they picked.');
   }
 }
 
@@ -42,10 +46,10 @@ function normalize(c) {
 // The offer, its family and its litter must all be on the same kennel's list.
 async function assertSameKennel(c) {
   const [entry, litter] = await Promise.all([db.waitlist_entries.get(c.entry_id), db.litters.get(c.litter_id)]);
-  if (!entry) throw new Error('Waitlist offer: entry_id does not match any waitlist entry.');
-  if (!litter) throw new Error('Waitlist offer: litter_id does not match any litter.');
+  if (!entry) throw new Error('This family is no longer on your waitlist.');
+  if (!litter) throw new Error('That litter is no longer here.');
   if (entry.kennel_id !== c.kennel_id || litter.kennel_id !== c.kennel_id) {
-    throw new Error('Waitlist offer: the family and the litter must belong to the same kennel.');
+    throw new Error('The family and the litter must belong to the same kennel.');
   }
 }
 
@@ -55,18 +59,18 @@ export const waitlistOfferRepo = {
   async create(data) {
     const candidate = normalize({ eligible_dog_ids: [], counts_as_pass: false, ...data });
     validateOffer(candidate);
-    await assertOwnKennel(candidate.kennel_id, 'Waitlist offer');
+    await assertOwnKennel(candidate.kennel_id);
     await assertSameKennel(candidate);
     return base.create(candidate);
   },
 
   async update(id, changes) {
     const existing = await db.waitlist_offers.get(id);
-    if (!existing) throw new Error(`waitlist_offers: no record with id ${id}`);
+    if (!existing) throw notFound('waitlist_offers');
     const merged = normalize({ ...existing, ...changes });
     validateOffer(merged);
     if (['entry_id', 'litter_id', 'kennel_id'].some((f) => changes[f] !== undefined && changes[f] !== existing[f])) {
-      await assertOwnKennel(merged.kennel_id, 'Waitlist offer');
+      await assertOwnKennel(merged.kennel_id);
       await assertSameKennel(merged);
     }
     return base.update(id, { ...changes, chosen_dog_id: merged.chosen_dog_id ?? null });

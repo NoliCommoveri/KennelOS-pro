@@ -3,7 +3,7 @@
 // canonical, nullable link to the pairing that produced it. The puppy roster is
 // NOT stored here — it's derived (`Dog WHERE litter_id = this.id`).
 import { db } from './db.js';
-import { makeRepo } from './repoBase.js';
+import { makeRepo, requireFields, notFound } from './repoBase.js';
 import { LITTER_REFERENCES } from './referenceRegistry.js';
 import { assertOwnKennel } from './kennelScope.js';
 import { FOSTER_DIRECTION, FOSTER_COMP_MODEL, LITTER_DELIVERY_TYPE } from './vocab.js';
@@ -14,18 +14,18 @@ const base = makeRepo('litters', LITTER_REFERENCES);
 // Required to save (Stage 3 Brief §3). Everything else is warn-only in the UI:
 // sex mismatch, sync-and-warn against a linked pairing's parents, future whelp
 // date past a whelped+ status, and born_alive+born_deceased > born_total.
-const REQUIRED_FIELDS = ['dam_id', 'sire_id', 'status'];
+const REQUIRED_FIELDS = {
+  dam_id: 'Choose the dam.',
+  sire_id: 'Choose the sire.',
+  status: 'Status is required.'
+};
 
 const FOSTER_DIRECTIONS = FOSTER_DIRECTION.map((d) => d.value);
 const FOSTER_COMP_MODELS = FOSTER_COMP_MODEL.map((m) => m.value);
 const DELIVERY_TYPES = LITTER_DELIVERY_TYPE.map((d) => d.value);
 
 function validateLitter(candidate) {
-  for (const f of REQUIRED_FIELDS) {
-    if (candidate[f] == null || candidate[f] === '') {
-      throw new Error(`Litter: "${f}" is required.`);
-    }
-  }
+  requireFields(candidate, REQUIRED_FIELDS);
   // Foster (guide §4, version(2)): the only two hard foster rules. A set
   // foster_direction must be a known value, and a share % (documentation for the
   // owner/caretaker income split — the real payout is a `foster_split` Expense)
@@ -33,25 +33,25 @@ function validateLitter(candidate) {
   // keeping with the litter's deliberately loose validation below.
   if (candidate.foster_direction != null && candidate.foster_direction !== ''
       && !FOSTER_DIRECTIONS.includes(candidate.foster_direction)) {
-    throw new Error(`Litter: foster_direction must be one of ${FOSTER_DIRECTIONS.join(', ')}.`);
+    throw new Error('Choose which way the foster goes from the list.');
   }
   if (candidate.foster_comp_model != null && candidate.foster_comp_model !== ''
       && !FOSTER_COMP_MODELS.includes(candidate.foster_comp_model)) {
-    throw new Error(`Litter: foster_comp_model must be one of ${FOSTER_COMP_MODELS.join(', ')}.`);
+    throw new Error('Choose how the foster is paid from the list.');
   }
   if (candidate.delivery_type != null && candidate.delivery_type !== '' && !DELIVERY_TYPES.includes(candidate.delivery_type)) {
-    throw new Error(`Litter: delivery_type must be one of ${DELIVERY_TYPES.join(', ')}.`);
+    throw new Error('Choose the kind of delivery from the list.');
   }
   if (candidate.foster_our_share_pct != null && candidate.foster_our_share_pct !== '') {
     const p = Number(candidate.foster_our_share_pct);
     if (!Number.isFinite(p) || p < 0 || p > 100) {
-      throw new Error('Litter: foster share % must be a number between 0 and 100.');
+      throw new Error('The foster share must be a number between 0 and 100.');
     }
   }
   if (candidate.foster_flat_fee_per_pup != null && candidate.foster_flat_fee_per_pup !== '') {
     const f = Number(candidate.foster_flat_fee_per_pup);
     if (!Number.isFinite(f) || f < 0) {
-      throw new Error('Litter: foster flat fee per pup must be a non-negative number.');
+      throw new Error('The foster fee per pup must be 0 or more.');
     }
   }
   // No hard blocks beyond required fields — the pairing sync check and count
@@ -65,7 +65,7 @@ export const litterRepo = {
   async create(data) {
     validateLitter(data);
     // Kennel scope (Multi-Kennel Scope Spec §4.3).
-    await assertOwnKennel(data.kennel_id, 'Litter');
+    await assertOwnKennel(data.kennel_id);
     // Edition cap hook (§3/§4 of the cap spec). Default (Pro/shared) is a no-op;
     // Lite throws CapExceededError here when creating a litter at the cap.
     await enforceLitterCap({ candidate: data });
@@ -74,7 +74,7 @@ export const litterRepo = {
 
   async update(id, changes) {
     const existing = await db.litters.get(id);
-    if (!existing) throw new Error(`litters: no record with id ${id}`);
+    if (!existing) throw notFound('litters');
     validateLitter({ ...existing, ...changes });
     return base.update(id, changes);
   },

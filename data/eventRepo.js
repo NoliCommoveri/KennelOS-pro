@@ -10,14 +10,20 @@
 // hardDelete is guarded by EVENT_REFERENCES — an event with a linked expense
 // can't be destroyed out from under its cost (archive it, or clear the cost).
 import { db } from './db.js';
-import { makeRepo } from './repoBase.js';
+import { makeRepo, requireFields, notFound } from './repoBase.js';
 import { EVENT_REFERENCES } from './referenceRegistry.js';
 import { EVENT_TYPES, descriptor } from './vocab.js';
 import { todayYMD } from './dateUtils.js';
 
 const base = makeRepo('events', EVENT_REFERENCES);
 
-const REQUIRED_FIELDS = ['subject_type', 'subject_id', 'event_type', 'event_date', 'title'];
+const REQUIRED_FIELDS = {
+  subject_type: 'Choose what this entry is for.',
+  subject_id: 'Choose what this entry is for.',
+  event_type: 'Type is required.',
+  event_date: 'Date is required.',
+  title: 'Title is required.'
+};
 const SUBJECT_TYPES = ['dog', 'pairing', 'litter'];
 
 // Test-bearing event types (Test Planning Addendum §3). Grain differs across
@@ -87,13 +93,9 @@ export function withDefaultDone(data) {
 }
 
 function validateEvent(candidate) {
-  for (const f of REQUIRED_FIELDS) {
-    if (candidate[f] == null || candidate[f] === '') {
-      throw new Error(`Event: "${f}" is required.`);
-    }
-  }
+  requireFields(candidate, REQUIRED_FIELDS);
   if (!SUBJECT_TYPES.includes(candidate.subject_type)) {
-    throw new Error(`Event: subject_type must be one of ${SUBJECT_TYPES.join(', ')}.`);
+    throw new Error('Choose what this entry is for.');
   }
   // event_date MAY be in the future (e.g. a scheduled surgery) — not blocked.
   // reminder_date < event_date is a soft warning owned by the Stage 2 UI.
@@ -128,7 +130,7 @@ export const HistoryEvent = {
 
   async update(id, changes) {
     const existing = await db.events.get(id);
-    if (!existing) throw new Error(`events: no record with id ${id}`);
+    if (!existing) throw notFound('events');
     validateEvent({ ...existing, ...changes });
     return base.update(id, changes);
   },

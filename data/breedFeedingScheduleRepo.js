@@ -7,13 +7,13 @@
 // Furever app shows the breeder's own guidance instead of the generic
 // age-bracket placeholder (furever/data/careLibrary.js FEEDING_PLAN).
 import { db } from './db.js';
-import { makeRepo } from './repoBase.js';
+import { makeRepo, notFound } from './repoBase.js';
 import { BREED_FEEDING_SCHEDULE_REFERENCES } from './referenceRegistry.js';
 
 const base = makeRepo('breed_feeding_schedules', BREED_FEEDING_SCHEDULE_REFERENCES);
 
 function validate(candidate) {
-  if (!candidate.breed) throw new Error('Breed feeding schedule: "breed" is required.');
+  if (!candidate.breed) throw new Error('Breed is required.');
 }
 
 const key = (s) => String(s ?? '').trim().toLowerCase();
@@ -28,7 +28,7 @@ export const breedFeedingScheduleRepo = {
 
   async update(id, changes) {
     const existing = await db.breed_feeding_schedules.get(id);
-    if (!existing) throw new Error(`breed_feeding_schedules: no record with id ${id}`);
+    if (!existing) throw notFound('breed_feeding_schedules');
     validate({ ...existing, ...changes });
     return base.update(id, changes);
   },

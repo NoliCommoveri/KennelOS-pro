@@ -28,6 +28,21 @@ export const ENTITY_LABELS = Object.freeze({
   waitlist_offers: 'this offer', waitlist_programs: 'this waitlist'
 });
 
+// A record saved after it was deleted (in another tab, or on another device).
+export const notFound = (table) => {
+  const what = ENTITY_LABELS[table] || 'this record';
+  return new Error(`${what[0].toUpperCase()}${what.slice(1)} is no longer here. It may have been deleted in another tab or on another device.`);
+};
+
+// A repo's required fields, each with what she reads when it's blank: { field: sentence },
+// in the forms' own words. Every message a repo throws can reach her screen, so none names
+// a table, a field or a stored value (tests/repoMessages.test.js).
+export function requireFields(record, required) {
+  for (const [field, message] of Object.entries(required)) {
+    if (record[field] == null || record[field] === '') throw new Error(message);
+  }
+}
+
 // The blockers as one line: "sire of another dog × 2, dam of a litter × 1".
 export function blockerList(blockers) {
   return blockers.map((b) => `${b.label} × ${b.count}`).join(', ');
@@ -101,7 +116,7 @@ export function makeRepo(tableName, references = null) {
     async update(id, changes) {
       assertWritable(); // Demo: also covers archive()/unarchive(), which call update
       const existing = await table().get(id);
-      if (!existing) throw new Error(`${tableName}: no record with id ${id}`);
+      if (!existing) throw notFound(tableName);
       const record = {
         ...existing,
         ...changes,

@@ -8,7 +8,7 @@
 // Litter.pairing_id). There is no Pairing.stud_service_id — the reverse is
 // always the derived query `getByPairing`.
 import { db } from './db.js';
-import { makeRepo } from './repoBase.js';
+import { makeRepo, requireFields, notFound } from './repoBase.js';
 import { STUD_SERVICE_REFERENCES } from './referenceRegistry.js';
 import { assertOwnKennel } from './kennelScope.js';
 import { contactRepo } from './contactRepo.js';
@@ -19,17 +19,19 @@ import { editionFlags } from './editionConfig.js';
 
 const base = makeRepo('stud_services', STUD_SERVICE_REFERENCES);
 
-const REQUIRED_FIELDS = ['direction', 'our_dog_id', 'partner_dog_id', 'partner_contact_id', 'status'];
+const REQUIRED_FIELDS = {
+  direction: 'Choose who travels.',
+  our_dog_id: 'Choose your dog.',
+  partner_dog_id: 'Choose the partner dog.',
+  partner_contact_id: 'Choose the partner contact.',
+  status: 'Status is required.'
+};
 
 // `type` from `direction`: only a shipment is AI; anyone travelling is in person.
 const withType = (r) => (r.direction ? { ...r, type: r.direction === 'shipped' ? 'ai' : 'in_person' } : r);
 
 function validateStudService(candidate) {
-  for (const f of REQUIRED_FIELDS) {
-    if (candidate[f] == null || candidate[f] === '') {
-      throw new Error(`StudService: "${f}" is required.`);
-    }
-  }
+  requireFields(candidate, REQUIRED_FIELDS);
 }
 
 // Covering payment costs (Payment Methods plan §5.2, costCover.js): our stud on an
@@ -51,7 +53,7 @@ export const studServiceRepo = {
     validateStudService(data);
     // Kennel scope (Multi-Kennel Scope Spec §4.3) — inherited from OUR dog, never
     // the partner's: the partner is by definition somebody else's.
-    await assertOwnKennel(data.kennel_id, 'Stud service');
+    await assertOwnKennel(data.kennel_id);
     data = await withNewCover(data);
     const saved = await base.create(data);
     // Auto-tag the referral source as a Stud referrer (canonical FK stays
@@ -62,7 +64,7 @@ export const studServiceRepo = {
 
   async update(id, changes) {
     const existing = await db.stud_services.get(id);
-    if (!existing) throw new Error(`stud_services: no record with id ${id}`);
+    if (!existing) throw notFound('stud_services');
     if (changes.direction) changes = withType(changes);
     validateStudService({ ...existing, ...changes });
     const saved = await base.update(id, changes);

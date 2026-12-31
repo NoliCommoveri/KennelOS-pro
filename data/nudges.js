@@ -67,7 +67,7 @@ import { waitlistProgramRepo } from './waitlistProgramRepo.js';
 import {
   overdueTurns, overdueFees, deadlineLabel, timeLabel, plannedOpening, canUndoRemoval, entryName, describeOfferChanges, unlinkedListSales, waitlistConfig, businessDays, autoOffers, closingTrigger,
   prefChangeSummary, prefChangeEffect, PREF_FIELD_LABEL, depositsDueLitters,
-  readyCheck, readyCheckOverdue, isSideSalePending, pupClaims, waitlistLitters, listenChangeKind, isListenOnly, changePhase, familyChanges
+  readyCheck, readyCheckOverdue, isSideSalePending, pupClaims, waitlistLitters, listenChangeKind, isListenOnly, changePhase, familyChanges, activityBy, unreadActivity
 } from './waitlistRules.js';
 import {
   recordOutcome, markFeeExpired, recordReadyAnswer, undoRemoval, cancelSideSale, hasPendingRequest, markMessagesRead,
@@ -1398,12 +1398,12 @@ async function waitlistNudges(today, litters, dogsById, { dogs = [], sales = [] 
     const pup = dogsById.get(sale.dog_id)?.call_name || 'their pup';
     out.push({
       key: `waitlist-side-overdue:${e.id}:${sale.id}:${sale.side_deposit_due}`,
-      title: `${name(e)}'s deposit for ${pup} was due ${sale.side_deposit_due}`,
-      detail: `A side sale you recorded. Nothing happens by itself: record the deposit on their page if it came, or cancel the sale (they keep their place; never a pass)${sale.side_holds_pup ? ` and ${pup} goes back to what it was` : ''}.`,
+      title: `${name(e)}'s deposit for ${pup} was due ${nudgeDate(sale.side_deposit_due, today)}`,
+      detail: `Nothing happens by itself: record the deposit on their page if it came, or cancel the sale (they keep their place; never a pass)${sale.side_holds_pup ? ` and ${pup} goes back to what it was` : ''}.`,
       subjectHref: `waitlist-entry.html?id=${encodeURIComponent(e.id)}`,
-      actions: [{ label: 'Cancel side sale', run: async () => {
+      actions: [{ label: 'Open', run: go(`waitlist-entry.html?id=${encodeURIComponent(e.id)}`) }, { label: 'Cancel the sale', run: async () => {
         const r = await cancelSideSale(sale.id, { date: today, why: 'the deposit didn\'t arrive in time' });
-        return { title: 'Side sale cancelled', message: `${name(e)} keeps their place on the list.${r.restored ? ` ${pup} is back to ${r.restored.replace('_', ' ')}.` : ''} Let them know.` };
+        return { title: 'Sale cancelled', message: `${name(e)} keeps their place on the list.${r.restored ? ` ${pup} is back to ${r.restored.replace('_', ' ')}.` : ''} Let them know.` };
       } }]
     });
   }
@@ -1419,7 +1419,7 @@ async function waitlistNudges(today, litters, dogsById, { dogs = [], sales = [] 
     out.push({
       key: `pup-two-sales:${dogId}:${claims.map((c) => c.sale_id || c.offer_id).sort().join('-')}`,
       title: `Two sales on ${pup}`,
-      detail: `${claims.map((c) => `${who(c)} (${c.kind === 'side' ? 'side sale' : c.kind === 'pick' ? 'picked in their turn' : 'a sale'})`).join(' and ')}. Whichever deposit you record first wins; the other is ended then. Let the other family know.`,
+      detail: `${claims.map((c) => `${who(c)} (${c.kind === 'pick' ? 'picked in their turn' : 'a sale'})`).join(' and ')}. Whichever deposit you record first wins; the other is ended then. Let the other family know.`,
       subjectHref: `dog.html?id=${encodeURIComponent(dogId)}`,
       actions: []
     });
@@ -1661,14 +1661,14 @@ async function statusPageNudges(entries, offers, { today, litters, dogsById, ken
         ]
       });
     }
-    const unread = (e.messages || []).filter((m) => !m.read);
+    const unread = unreadActivity(e);
     if (unread.length) {
       const newest = unread[unread.length - 1];
       const msgs = unread.filter((m) => m.kind === 'message').length;
       const clip = (t) => (t.length > 200 ? `${t.slice(0, 200)}…` : t);
       out.push({
         key: `waitlist-messages:${e.id}:${newest.id}`,
-        title: msgs ? `${msgs === 1 ? 'A message' : `${msgs} messages`} from ${name(e)}` : `${name(e)} did something on their status page`,
+        title: msgs ? `${msgs === 1 ? 'A message' : `${msgs} messages`} from ${name(e)}` : unread.some((m) => activityBy(m) === 'family') ? `${name(e)} did something on their status page` : `An update on ${name(e)}`,
         detail: unread.slice(-3).map((m) => clip(m.body)).join(' · '),
         subjectHref: href(e),
         actions: [

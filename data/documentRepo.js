@@ -25,7 +25,7 @@
 // shareable until she sets it either way, so no existing pack changes by itself
 // (isFureverShareable).
 import { db } from './db.js';
-import { makeRepo } from './repoBase.js';
+import { makeRepo, notFound } from './repoBase.js';
 import { DOCUMENT_REFERENCES } from './referenceRegistry.js';
 import { assertOwnKennel } from './kennelScope.js';
 import { fileRepo } from './fileRepo.js';
@@ -50,9 +50,9 @@ export function isFureverShareable(doc, publishedIds = new Set()) {
 }
 
 function validateDocument(candidate, { needFile = true } = {}) {
-  if (!candidate.dog_id) throw new Error('Document: a dog is required.');
-  if (!candidate.doc_type) throw new Error('Document: a document type is required.');
-  if (needFile && !candidate.file_id) throw new Error('Document: a file is required.');
+  if (!candidate.dog_id) throw new Error('Choose the dog.');
+  if (!candidate.doc_type) throw new Error('Type is required.');
+  if (needFile && !candidate.file_id) throw new Error('Choose a PDF or photo(s) first.');
 }
 
 function normalize(data) {
@@ -87,13 +87,13 @@ export const documentRepo = {
     validateDocument(norm);
     // Kennel scope (Multi-Kennel Scope Spec §4.3) — inherited from the dog the
     // document is filed against.
-    await assertOwnKennel(norm.kennel_id, 'Document');
+    await assertOwnKennel(norm.kennel_id);
     return base.create(norm);
   },
 
   async update(id, changes) {
     const existing = await db.documents.get(id);
-    if (!existing) throw new Error(`documents: no record with id ${id}`);
+    if (!existing) throw notFound('documents');
     const merged = normalize({ ...existing, ...changes });
     validateDocument(merged);
     return base.update(id, merged);
@@ -105,7 +105,7 @@ export const documentRepo = {
     const norm = normalize(data);
     validateDocument(norm, { needFile: false });
     if (!file?.blob) throw new Error('Choose a PDF or photo(s) first.');
-    await assertOwnKennel(norm.kennel_id, 'Document');
+    await assertOwnKennel(norm.kennel_id);
     return db.transaction('rw', db.files, db.documents, async () => {
       const file_id = await fileRepo.create(file.blob, { filename: file.filename, thumbnail: file.thumbnail });
       return base.create({ ...norm, file_id });
@@ -117,7 +117,7 @@ export const documentRepo = {
   async updateWithFile(id, changes, file = null) {
     if (!file?.blob) return documentRepo.update(id, changes);
     const existing = await db.documents.get(id);
-    if (!existing) throw new Error(`documents: no record with id ${id}`);
+    if (!existing) throw notFound('documents');
     validateDocument(normalize({ ...existing, ...changes }), { needFile: false });
     return db.transaction('rw', db.files, db.documents, async () => {
       const file_id = await fileRepo.create(file.blob, { filename: file.filename, thumbnail: file.thumbnail });

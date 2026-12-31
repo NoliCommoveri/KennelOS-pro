@@ -725,6 +725,15 @@ export const chargesToward = (keys) => `${CHARGES_TOWARD}${[...new Set(keys)].jo
 // A payment toward one due date (§12, D42): `toward` as `due:<due date id>`.
 export const DUE_TOWARD = 'due:';
 export const dueToward = (id) => `${DUE_TOWARD}${id}`;
+// Record a payment's choice for the deposit while it's owed: never stored as a `toward`,
+// it marks the deposit received (data/recordDeposit.js).
+export const DEPOSIT_TOWARD = 'deposit';
+// What a new payment starts as: the deposit while it's owed, else the next one on the
+// schedule. → { toward, amount } ('' when nothing on the schedule is owed)
+export function paymentStart(st) {
+  if (st.deposit?.owed > 0) return { toward: DEPOSIT_TOWARD, amount: st.deposit.owed };
+  return { toward: '', amount: st.next?.kind === 'schedule' ? st.next.owed : (st.dueDates.find((d) => d.owed > 0)?.owed ?? '') };
+}
 export const towardKeys = (toward) => (text(toward).startsWith(CHARGES_TOWARD) ? text(toward).slice(CHARGES_TOWARD.length).split(',').filter(Boolean) : []);
 
 // What one due date still asks for, charge by charge (from chargePieces): `dueId` is a

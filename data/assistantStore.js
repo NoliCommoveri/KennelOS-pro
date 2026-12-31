@@ -75,8 +75,9 @@ export async function getTimeline(dogId) {
 // Log a new event. Same required-field rule as the main app's eventRepo, minus
 // the subject types the assistant can't see (everything here is a dog).
 export async function createPendingEvent(data) {
-  for (const f of ['subject_id', 'event_type', 'event_date', 'title']) {
-    if (data[f] == null || data[f] === '') throw new Error(`"${f}" is required.`);
+  const required = { subject_id: 'Choose the dog.', event_type: 'Type is required.', event_date: 'Date is required.', title: 'Title is required.' };
+  for (const [f, message] of Object.entries(required)) {
+    if (data[f] == null || data[f] === '') throw new Error(message);
   }
   const now = new Date().toISOString();
   const record = {

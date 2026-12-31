@@ -9,7 +9,7 @@
 // fee_fixed — the Sale form suggests its processing fee from), so hard delete is
 // blocked while either does.
 import { db } from './db.js';
-import { makeRepo } from './repoBase.js';
+import { makeRepo, notFound } from './repoBase.js';
 import { ACCOUNT_REFERENCES } from './referenceRegistry.js';
 
 const base = makeRepo('accounts', ACCOUNT_REFERENCES);
@@ -19,14 +19,14 @@ const base = makeRepo('accounts', ACCOUNT_REFERENCES);
 const blank = (v) => v == null || v === '';
 
 function validate(candidate) {
-  if (!String(candidate.name ?? '').trim()) throw new Error('Account: "name" is required.');
+  if (!String(candidate.name ?? '').trim()) throw new Error('Name is required.');
   if (!blank(candidate.fee_percent)) {
     const p = Number(candidate.fee_percent);
-    if (!Number.isFinite(p) || p < 0 || p >= 100) throw new Error('Account: the fee percentage must be 0 or more and less than 100.');
+    if (!Number.isFinite(p) || p < 0 || p >= 100) throw new Error('The fee percentage must be 0 or more and less than 100.');
   }
   if (!blank(candidate.fee_fixed)) {
     const f = Number(candidate.fee_fixed);
-    if (!Number.isFinite(f) || f < 0) throw new Error('Account: the fixed fee can\'t be negative.');
+    if (!Number.isFinite(f) || f < 0) throw new Error('The fixed fee can\'t be negative.');
   }
 }
 
@@ -46,7 +46,7 @@ export const accountRepo = {
 
   async update(id, changes) {
     const existing = await db.accounts.get(id);
-    if (!existing) throw new Error(`accounts: no record with id ${id}`);
+    if (!existing) throw notFound('accounts');
     validate({ ...existing, ...changes });
     return base.update(id, changes);
   }

@@ -2,7 +2,7 @@
 // Kept deliberately minimal (Build Brief B1): kennels are added inline from the
 // Contact form and managed from a bare list/rename screen; no full CRUD UI yet.
 import { db } from './db.js';
-import { makeRepo, newId } from './repoBase.js';
+import { makeRepo, notFound, newId } from './repoBase.js';
 import { KENNEL_REFERENCES } from './referenceRegistry.js';
 
 const base = makeRepo('kennels', KENNEL_REFERENCES);
@@ -85,9 +85,9 @@ async function assertPublicIdFree(publicId, exceptId) {
 }
 
 function validateKennel(candidate) {
-  if (!candidate.kennel_name) throw new Error('Kennel: "kennel_name" is required.');
+  if (!candidate.kennel_name) throw new Error('Kennel name is required.');
   if (candidate.public_id && !isPublicId(candidate.public_id)) {
-    throw new Error(`Kennel: "${candidate.public_id}" is not a valid KennelOS kennel ID.`);
+    throw new Error(`"${candidate.public_id}" isn't a KennelOS kennel ID.`);
   }
 }
 
@@ -149,7 +149,7 @@ export const kennelRepo = {
 
   async update(id, changes) {
     const existing = await db.kennels.get(id);
-    if (!existing) throw new Error(`kennels: no record with id ${id}`);
+    if (!existing) throw notFound('kennels');
     const next = { ...changes };
 
     // public_id is write-once. It may be filled in on a record that has none (a
@@ -163,7 +163,7 @@ export const kennelRepo = {
       } else if (existing.public_id && incoming !== existing.public_id) {
         throw new Error('A kennel’s public ID is permanent and cannot be changed.');
       } else if (incoming !== existing.public_id) {
-        if (!isPublicId(incoming)) throw new Error(`Kennel: "${incoming}" is not a valid KennelOS kennel ID.`);
+        if (!isPublicId(incoming)) throw new Error(`"${incoming}" isn't a KennelOS kennel ID.`);
         await assertPublicIdFree(incoming, id);
         next.public_id = incoming;
       }
@@ -198,7 +198,7 @@ export const kennelRepo = {
   // never been linked to a card — there is nothing of ours to mint there.
   async ensurePublicId(id) {
     const existing = await db.kennels.get(id);
-    if (!existing) throw new Error(`kennels: no record with id ${id}`);
+    if (!existing) throw notFound('kennels');
     if (existing.public_id) return existing.public_id;
     if (!existing.is_own_kennel) return null;
     const updated = await kennelRepo.update(id, { public_id: newPublicId() });
@@ -224,7 +224,7 @@ export const kennelRepo = {
   // → { kennel, created }.
   async findOrCreateOutside(name) {
     const key = testKey(name);
-    if (!key) throw new Error('Kennel: "kennel_name" is required.');
+    if (!key) throw new Error('Kennel name is required.');
     const all = await kennelRepo.getAll({ includeArchived: false });
     const found = all.find((k) => !k.is_own_kennel && testKey(k.kennel_name) === key);
     if (found) return { kennel: found, created: false };
@@ -248,7 +248,7 @@ export const kennelRepo = {
   // breed-scoping existed.
   async addPreferredTest(id, token, breed) {
     const existing = await db.kennels.get(id);
-    if (!existing) throw new Error(`kennels: no record with id ${id}`);
+    if (!existing) throw notFound('kennels');
     const trimmed = String(token ?? '').trim();
     if (!trimmed) return existing;
     const changes = {};
@@ -270,7 +270,7 @@ export const kennelRepo = {
 
   async removePreferredTest(id, token) {
     const existing = await db.kennels.get(id);
-    if (!existing) throw new Error(`kennels: no record with id ${id}`);
+    if (!existing) throw notFound('kennels');
     const current = existing.preferred_tests || [];
     const changes = { preferred_tests: current.filter((t) => t !== token) };
     const map = existing.preferred_test_breeds || {};
@@ -289,7 +289,7 @@ export const kennelRepo = {
   // past events keep the name they were given.
   async renamePreferredTest(id, from, to) {
     const existing = await db.kennels.get(id);
-    if (!existing) throw new Error(`kennels: no record with id ${id}`);
+    if (!existing) throw notFound('kennels');
     const name = String(to ?? '').trim();
     if (!name) throw new Error('Give the test a name.');
     const current = existing.preferred_tests || [];
@@ -364,7 +364,7 @@ export const kennelRepo = {
   // addPreferredTest; suggests, never locks — breed stays free text.
   async addPreferredBreed(id, breed) {
     const existing = await db.kennels.get(id);
-    if (!existing) throw new Error(`kennels: no record with id ${id}`);
+    if (!existing) throw notFound('kennels');
     const trimmed = String(breed ?? '').trim();
     if (!trimmed) return existing;
     const current = existing.preferred_breeds || [];

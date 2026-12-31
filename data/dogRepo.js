@@ -3,7 +3,7 @@
 // updates on the same record, never a new row — CLAUDE.md).
 import { COLLAR_COLOR } from './vocab.js';
 import { db } from './db.js';
-import { makeRepo, nowIso, newId } from './repoBase.js';
+import { makeRepo, requireFields, notFound, nowIso, newId } from './repoBase.js';
 import { DOG_REFERENCES } from './referenceRegistry.js';
 import { todayYMD } from './dateUtils.js';
 import { enforceDogCap } from './editionConfig.js';
@@ -15,7 +15,13 @@ const base = makeRepo('dogs', DOG_REFERENCES);
 
 // Fields required to save a Dog (Build Brief B1). Everything else — registered
 // name, DOB, registration number — is commonly unknown at entry time.
-const REQUIRED_FIELDS = ['call_name', 'sex', 'breed', 'ownership_type', 'status'];
+const REQUIRED_FIELDS = {
+  call_name: 'Call name is required.',
+  sex: 'Sex is required.',
+  breed: 'Breed is required.',
+  ownership_type: 'Ownership is required.',
+  status: 'Status is required.'
+};
 const OWNER_REQUIRED_TYPES = ['external', 'leased_in'];
 
 // A dog's portable id (Shared Dogs Plan §3.1): `kosd1_<uuid>`, a different prefix
@@ -102,16 +108,12 @@ function collectAncestors(startId, dogsById) {
 // mismatch on sire/dam, the "leaving deceased" confirmation — are WARN-only and
 // belong to the Stage 2 UI, not here (a repo can't prompt the user).
 async function validateDog(candidate, existingId = null) {
-  for (const f of REQUIRED_FIELDS) {
-    // A pedigree-only dog may go without a call name if it has a registered one.
-    if (f === 'call_name' && candidate.pedigree_only && candidate.registered_name) continue;
-    if (candidate[f] == null || candidate[f] === '') {
-      throw new Error(`Dog: "${f}" is required.`);
-    }
-  }
+  // A pedigree-only dog may go without a call name if it has a registered one.
+  const { call_name, ...rest } = REQUIRED_FIELDS;
+  requireFields(candidate, candidate.pedigree_only && candidate.registered_name ? rest : { call_name, ...rest });
 
   if (candidate.date_of_birth && candidate.date_of_birth > todayYMD()) {
-    throw new Error('Dog: date_of_birth cannot be in the future.');
+    throw new Error('The date of birth can\'t be in the future.');
   }
 
   if (
@@ -119,7 +121,7 @@ async function validateDog(candidate, existingId = null) {
     candidate.date_of_birth &&
     candidate.date_of_death < candidate.date_of_birth
   ) {
-    throw new Error('Dog: date_of_death cannot be before date_of_birth.');
+    throw new Error('The date of death can\'t be before the date of birth.');
   }
 
   // Pedigree-only dogs (ancestors brought in for lineage, never run as part of the
@@ -127,11 +129,11 @@ async function validateDog(candidate, existingId = null) {
   // pedigree names a dog, not who owns it today. "Bring into use" clears the flag,
   // after which the ordinary rules below apply in full.
   if (candidate.pedigree_only && candidate.ownership_type !== 'external') {
-    throw new Error('Dog: a pedigree-only dog must have ownership "external" — bring it into use first.');
+    throw new Error('This dog is only here for a pedigree. Bring it into use before changing its ownership.');
   }
 
   if (!candidate.pedigree_only && OWNER_REQUIRED_TYPES.includes(candidate.ownership_type) && !candidate.owner_contact_id) {
-    throw new Error(`Dog: owner_contact_id is required when ownership_type is "${candidate.ownership_type}".`);
+    throw new Error('Who owns this dog? Choose the owner, or add them in Contacts first if they\'re new.');
   }
 
   // Kennel scope (Multi-Kennel Scope Spec §3.1a / §4.3). A dog the user OWNS
@@ -146,14 +148,14 @@ async function validateDog(candidate, existingId = null) {
     if (!candidate.kennel_id) {
       throw new Error(PICK_KENNEL_MESSAGE);
     }
-    await assertOwnKennel(candidate.kennel_id, 'Dog');
+    await assertOwnKennel(candidate.kennel_id);
   }
 
   // Parentage integrity — hard blocks (an undetected cycle would infinite-loop
   // the pedigree tree renderer later).
   const selfId = existingId ?? candidate.id;
   if (selfId && (candidate.sire_id === selfId || candidate.dam_id === selfId)) {
-    throw new Error('Dog: a dog cannot be its own sire or dam.');
+    throw new Error('A dog can\'t be its own sire or dam.');
   }
 
   if (selfId && (candidate.sire_id || candidate.dam_id)) {
@@ -164,7 +166,7 @@ async function validateDog(candidate, existingId = null) {
       // If this dog already appears in the proposed parent's ancestor chain,
       // adding the link would create a cycle.
       if (collectAncestors(parentId, dogsById).has(selfId)) {
-        throw new Error('Dog: this parent would create a pedigree cycle.');
+        throw new Error('That parent is already a descendant of this dog. Choose another.');
       }
     }
   }
@@ -237,7 +239,7 @@ export const dogRepo = {
   async create(data) {
     data = withRegistrations(data);
     if (data.public_id) {
-      if (!isDogPublicId(data.public_id)) throw new Error(`Dog: "${data.public_id}" is not a valid KennelOS dog ID.`);
+      if (!isDogPublicId(data.public_id)) throw new Error(`"${data.public_id}" isn't a KennelOS dog ID.`);
       data = { ...data, public_id: String(data.public_id).trim() };
       await assertDogPublicIdFree(data.public_id, null);
     }
@@ -253,7 +255,7 @@ export const dogRepo = {
   // duplicate, deleted right after this write; review K13-9).
   async update(id, changes, opts = {}) {
     const existing = await db.dogs.get(id);
-    if (!existing) throw new Error(`dogs: no record with id ${id}`);
+    if (!existing) throw notFound('dogs');
     changes = withRegistrations(changes);
     // public_id is write-once: it may be filled in once, never changed or cleared.
     if ('public_id' in changes) {
@@ -262,7 +264,7 @@ export const dogRepo = {
       if (!incoming || incoming === existing.public_id) delete changes.public_id;
       else if (existing.public_id) throw new Error('A dog’s public ID is permanent and cannot be changed.');
       else {
-        if (!isDogPublicId(incoming)) throw new Error(`Dog: "${incoming}" is not a valid KennelOS dog ID.`);
+        if (!isDogPublicId(incoming)) throw new Error(`"${incoming}" isn't a KennelOS dog ID.`);
         await assertDogPublicIdFree(incoming, id);
         changes.public_id = incoming;
       }
@@ -293,7 +295,7 @@ export const dogRepo = {
   // A dog's public id, minted (and saved) the first time it goes on a card.
   async ensurePublicId(id) {
     const existing = await db.dogs.get(id);
-    if (!existing) throw new Error(`dogs: no record with id ${id}`);
+    if (!existing) throw notFound('dogs');
     if (existing.public_id) return existing.public_id;
     // Straight to the base update: minting changes nothing the dog rules check, and an
     // older record that wouldn't pass them today must still go on a card.
@@ -337,7 +339,7 @@ export const dogRepo = {
   // (case-insensitive, trimmed) is a no-op.
   async addPlannedTests(id, tokens) {
     const existing = await db.dogs.get(id);
-    if (!existing) throw new Error(`dogs: no record with id ${id}`);
+    if (!existing) throw notFound('dogs');
     const current = existing.planned_tests || [];
     const seen = new Set(current.map((t) => t.trim().toLowerCase()));
     const merged = [...current];

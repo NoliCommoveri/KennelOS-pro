@@ -17,11 +17,11 @@ import { saleRepo } from '../data/saleRepo.js';
 import { getSaleStatement } from '../data/incomeView.js';
 import {
   paymentStatement, saleCharges, cleanSchedule, defaultSchedule, readSchedule, scheduleFromSaved, newPayment, paymentsWith,
-  addedFees, paidInFullOffer, paidInFullChanges, paidMarkAfter, finalDueDate, scheduleSummary, coversText, sharesText, duePieces, chargesToward, towardKeys, dueToward,
+  addedFees, paidInFullOffer, paidInFullChanges, paidMarkAfter, finalDueDate, scheduleSummary, coversText, sharesText, duePieces, chargesToward, towardKeys, dueToward, DEPOSIT_TOWARD, paymentStart,
   cleanPriority, SCHEDULE_MAX, chargePieces, sameDayPairs, outOfOrderAt, inDateOrder, combineRows
 } from '../data/paymentSchedule.js';
 import { SCHEDULE_DUE, SCHEDULE_COVERS, PAYMENT_METHODS, RELEASED_SALE_STATUSES } from '../data/vocab.js';
-import { saleExtraCharges, paymentFeeChargeBack, chargesWithPaymentFee, paymentFeeFor } from '../data/extraCharges.js';
+import { saleExtraCharges, paymentFeeChargeBack, depositFeeChargeBack, chargesWithPaymentFee, paymentFeeFor } from '../data/extraCharges.js';
 import { editionFlags } from '../data/editionConfig.js';
 import { payGroups, methodNames, stageOfNext } from '../data/payMethods.js';
 import { ownDiscounts, ownDiscountAmount, suggestedDiscounts, methodSavings, methodDiscount, discountForPayment, discountsWith, DISCOUNT_LABEL_MAX } from '../data/discounts.js';
@@ -262,6 +262,9 @@ async function removeDiscount(loaded, id) {
 
 // What a payment toward `toward` covers, charge by charge, for the method discount.
 function piecesToward(st, toward) {
+  if (toward === DEPOSIT_TOWARD) return duePieces(st, 'deposit');
+  // The deposit is its own choice, so the next payment is the one after it.
+  if (!toward && st.next?.kind === 'deposit') return duePieces(st, st.dueDates.find((d) => d.owed > 0)?.id ?? '');
   if (!toward) return duePieces(st);
   if (toward.startsWith('due:')) return duePieces(st, toward.slice(4));
   const keys = towardKeys(toward);
@@ -571,14 +574,18 @@ export function openScheduleEditor({ loaded, savedList = [] }) {
 // money paid toward a part pays its charges first (`charges:<keys>`).
 // And each payment on the schedule still owed (Payment Schedule plan §12, D42): money
 // toward one pays that payment's charges (`due:<id>`).
-function towardChoices(st, current = '', parts = []) {
+// While the deposit is owed it comes first (`deposit`, a new payment only): it's recorded
+// as the deposit (data/recordDeposit.js), never as a payment on the schedule.
+function towardChoices(st, current = '', parts = [], { deposit = false } = {}) {
   const own = st.ownDated.filter((o) => o.owed > 0 || o.key === current);
   const dues = st.dueDates.filter((d) => d.owed > 0 || dueToward(d.id) === current)
     .map((d) => ({ value: dueToward(d.id), label: `${d.label}${d.date ? `, due ${fmtDate(d.date)}` : ''} (${money(d.owed)} owed)` }));
   const partChoices = parts.map((g) => ({ value: chargesToward(g.keys), label: `${g.label} (${money(g.amount)} owed${g.methods.length ? `, ${methodNames(g.methods)}` : ''})` }));
   const known = new Set(['', ...own.map((o) => o.key), ...dues.map((c) => c.value), ...partChoices.map((c) => c.value)]);
   const kept = current && !known.has(current) && towardKeys(current).length ? [{ value: current, label: towardKeys(current).map((k) => st.charges.find((c) => c.key === k)?.label || k).join(', ') }] : [];
-  return [{ value: '', label: 'The next payment owed' }, ...(dues.length > 1 ? dues : []), ...partChoices, ...kept, ...own.map((o) => ({ value: o.key, label: `${o.label} (${money(o.owed)} owed)` }))];
+  const first = deposit ? [{ value: DEPOSIT_TOWARD, label: `The deposit${st.deposit.date ? `, due ${fmtDate(st.deposit.date)}` : ''} (${money(st.deposit.owed)} owed)` }, { value: '', label: 'The next payment after the deposit' }]
+    : [{ value: '', label: 'The next payment owed' }];
+  return [...first, ...(dues.length > 1 ? dues : []), ...partChoices, ...kept, ...own.map((o) => ({ value: o.key, label: `${o.label} (${money(o.owed)} owed)` }))];
 }
 
 // The next payment's parts by method, when it's split (D25). [] otherwise.
@@ -593,8 +600,12 @@ export function openPaymentDialog({ loaded, accounts = [], payment = null, offId
   const st = loaded.statement;
   const parts = nextParts(st, kennel, accounts, offIds);
   const sale = loaded.sale;
-  const suggest = st.next?.kind === 'schedule' ? st.next.owed : (st.dueDates.find((d) => d.owed > 0)?.owed ?? '');
-  const p = payment || { amount: suggest, date: todayYMD(), method: '', account_id: '', reference: '', note: '', toward: '' };
+  const start = paymentStart(st);
+  // The amount filled in for her, followed until she types her own.
+  let suggest = start.amount;
+  const depositOwed = !payment && start.toward === DEPOSIT_TOWARD;
+  const depositModule = () => import('../data/recordDeposit.js');
+  const p = payment || { amount: suggest, date: todayYMD(), method: '', account_id: '', reference: '', note: '', toward: start.toward };
   const methods = [...new Set([...PAYMENT_METHODS, ...(p.method ? [p.method] : [])])];
   const live = accounts.filter((a) => !a.is_archived || a.id === p.account_id);
   // Paid via a discounted method (§5.4): the discount beside the payment, ticked.
@@ -603,6 +614,8 @@ export function openPaymentDialog({ loaded, accounts = [], payment = null, offId
   let discount = hadDiscount ? { amount: hadDiscount.amount, label: hadDiscount.label, discount_id: hadDiscount.discount_id } : null;
   let saved = null;
   let added = null;
+  let placed = null;
+  let depositIn = false;
   return formDialog({
     title: payment ? 'Edit the payment' : 'Record a payment',
     confirmLabel: payment ? 'Save' : 'Record it',
@@ -612,13 +625,23 @@ export function openPaymentDialog({ loaded, accounts = [], payment = null, offId
         <div class="field"><label for="pp-method">How they paid</label><select id="pp-method"><option value="">—</option>${methods.map((m) => `<option${m === p.method ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
         ${live.length ? `<div class="field"><label for="pp-account">Paid via</label><select id="pp-account"><option value="">—</option>${live.map((a) => `<option value="${esc(a.id)}"${a.id === p.account_id ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</select><span class="field-hint" id="pp-off"${offIds.includes(p.account_id) ? '' : ' hidden'}>Off for this family.</span></div>` : ''}
         ${methodOn || hadDiscount ? `<div class="field field-wide" id="pp-disc"${discount ? '' : ' hidden'}><label class="check-inline"><input type="checkbox" id="pp-disc-on"${discount ? ' checked' : ''}> <span id="pp-disc-text">${discount ? esc(`${discount.label}: ${money(discount.amount)} off`) : ''}</span></label></div>` : ''}
-        <div class="field"><label for="pp-toward">Toward</label><select id="pp-toward">${towardChoices(st, p.toward, parts).map((c) => `<option value="${esc(c.value)}"${c.value === (p.toward || '') ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}</select></div>
+        <div class="field"><label for="pp-toward">Toward</label><select id="pp-toward">${towardChoices(st, p.toward, parts, { deposit: depositOwed }).map((c) => `<option value="${esc(c.value)}"${c.value === (p.toward || '') ? ' selected' : ''}>${esc(c.label)}</option>`).join('')}</select></div>
         <div class="field"><label for="pp-reference">Reference</label><input id="pp-reference" type="text" maxlength="100" value="${esc(p.reference || '')}" placeholder="e.g. a confirmation number"></div>
-        <div class="field field-wide"><label for="pp-note">Note</label><input id="pp-note" type="text" maxlength="300" value="${esc(p.note || '')}"></div>
+        <div class="field field-wide" id="pp-note-field"${depositOwed ? ' hidden' : ''}><label for="pp-note">Note</label><input id="pp-note" type="text" maxlength="300" value="${esc(p.note || '')}"></div>
       </div>
-      ${st.next ? `<p class="field-hint">Next due: ${esc(money(st.next.owed))}${st.next.date ? ` by ${esc(fmtDate(st.next.date))}` : ''}.</p>` : ''}`,
+      ${depositOwed ? '<div id="pp-claims"></div>' : ''}
+      ${st.next && !depositOwed ? `<p class="field-hint">Next due: ${esc(money(st.next.owed))}${st.next.date ? ` by ${esc(fmtDate(st.next.date))}` : ''}.</p>` : ''}`,
     onConfirm: async (o) => {
       const v = (id) => o.querySelector(id)?.value ?? '';
+      if (v('#pp-toward') === DEPOSIT_TOWARD) {
+        const off = discount && o.querySelector('#pp-disc-on')?.checked ? discount : null;
+        const res = await (await depositModule()).recordDeposit(sale.id, {
+          owed: st.deposit.owed, amount: v('#pp-amount'), date: v('#pp-date'), method: v('#pp-method'), accountId: v('#pp-account'), reference: v('#pp-reference'), discount: off
+        });
+        ({ sale: saved, placed, payment: added } = res);
+        depositIn = true;
+        return;
+      }
       const rec = newPayment({ id: payment?.id || null, amount: v('#pp-amount'), date: v('#pp-date'), method: v('#pp-method'), account_id: v('#pp-account'), reference: v('#pp-reference'), note: v('#pp-note'), toward: v('#pp-toward') });
       const account = accounts.find((a) => a.id === rec.account_id) || null;
       const keep = discount && o.querySelector('#pp-disc-on')?.checked && !o.querySelector('#pp-disc')?.hidden;
@@ -630,6 +653,11 @@ export function openPaymentDialog({ loaded, accounts = [], payment = null, offId
     }
   }, (o) => {
     wireAbout(o);
+    if (depositOwed) {
+      depositModule().then((m) => m.claimsEndedBy(sale)).then((n) => {
+        if (n) o.querySelector('#pp-claims').innerHTML = `<div class="inline-warn">Someone else has a claim on this pup too. Recording the deposit ends ${n === 1 ? 'it' : 'those'}: a sale waiting on its deposit is cancelled, a pick is let go. Let them know.</div>`;
+      }).catch((e) => console.warn('KennelOS: other claims on the pup', e));
+    }
     const sel = o.querySelector('#pp-account');
     const amountEl = o.querySelector('#pp-amount');
     // The method discount for this account and what the payment is toward.
@@ -650,13 +678,25 @@ export function openPaymentDialog({ loaded, accounts = [], payment = null, offId
       // The amount she hasn't typed over follows: what's owed less the discount.
       if (!payment && owed > 0 && (was === owed || String(amountEl.value) === String(suggest) || (before && was === Math.round((owed - before.amount) * 100) / 100))) amountEl.value = Math.round((owed - discount.amount) * 100) / 100;
     };
-    o.querySelector('#pp-toward').addEventListener('change', refreshDiscount);
+    o.querySelector('#pp-toward').addEventListener('change', (e) => {
+      const isDeposit = e.target.value === DEPOSIT_TOWARD;
+      o.querySelector('#pp-note-field').hidden = isDeposit;
+      if (depositOwed) o.querySelector('#pp-claims').hidden = !isDeposit;
+      // While the deposit is owed, the amount follows what it's toward.
+      if (depositOwed) {
+        const owed = Math.round(piecesToward(st, e.target.value).reduce((t, x) => t + x.owed, 0) * 100) / 100 || '';
+        const shown = discount ? Math.round((suggest - discount.amount) * 100) / 100 : suggest;
+        if ([String(suggest), String(shown)].includes(String(amountEl.value))) amountEl.value = owed;
+        suggest = owed;
+      }
+      refreshDiscount();
+    });
     sel?.addEventListener('change', refreshDiscount);
     sel?.addEventListener('change', () => {
       o.querySelector('#pp-off').hidden = !offIds.includes(sel.value);
       // Paid via a method only one part takes: toward that part, for its amount.
       const only = parts.filter((g) => g.methods.some((a) => a.id === sel.value));
-      if (payment || only.length !== 1) return;
+      if (payment || only.length !== 1 || o.querySelector('#pp-toward').value === DEPOSIT_TOWARD) return;
       o.querySelector('#pp-toward').value = chargesToward(only[0].keys);
       const amount = o.querySelector('#pp-amount');
       if (String(amount.value) === String(suggest) || parts.some((g) => String(g.amount) === String(amount.value))) amount.value = only[0].amount;
@@ -665,11 +705,14 @@ export function openPaymentDialog({ loaded, accounts = [], payment = null, offId
   }).then(async (ok) => {
     // Asked once the dialog has closed: this payment's fee charged back onto the last
     // payment, then, everything paid → mark it paid in full?
+    const via = saved && accounts.find((a) => a.id === saved.deposit_paid_via_account_id);
+    if (ok && depositIn && via) saved = await offerFeeChargeBack(saved, depositFeeChargeBack(saved, via, true), via, 'The deposit');
     if (ok && saved && added) saved = await offerPaymentFeeChargeBack(saved, added, accounts.find((a) => a.id === added.account_id));
     // An amount lowered on a sale marked paid in full: savePayment took the mark off.
     const mark = ok && saved && payment ? paidMarkAfter(loaded.sale, saved, loaded.opts) : null;
     if (mark) await alertModal({ title: mark.changes ? 'No longer paid in full' : 'Still marked paid', message: markLine(mark, 'The payment is changed.') });
     if (ok && saved) await offerPaidInFull(saved);
+    if (ok && placed) await (await import('./waitlistUI.js')).reportPlacedFamilies([placed]);
     return ok;
   });
 }
@@ -678,15 +721,15 @@ export function openPaymentDialog({ loaded, accounts = [], payment = null, offId
 // offer to add its fee as a charge, collected with the last payment (extraCharges
 // feeChargeBackOffers). Not when this payment paid the last of it: there's no later
 // payment for the fee to ride on.
-async function offerPaymentFeeChargeBack(sale, payment, account) {
+const offerPaymentFeeChargeBack = (sale, payment, account) => offerFeeChargeBack(sale, paymentFeeChargeBack(payment, account), account, 'This payment');
+async function offerFeeChargeBack(sale, offer, account, what) {
   if (!editionFlags.extraCharges || sale.fee_passed_to_buyer) return sale; // already in the price
-  const offer = paymentFeeChargeBack(payment, account);
   if (!offer || saleExtraCharges(sale).some((x) => x.fee_for === offer.fee_for)) return sale;
   const fresh = await getSaleStatement(sale);
   if (!fresh || fresh.statement.ended || !(fresh.statement.remaining > 0)) return sale;
   const ok = await confirmModal({
     title: `Charge the ${account.name} fee back?`,
-    message: `This payment came through ${account.name}, which took about ${fmtMoney(offer.amount)}. Add "${offer.label}" (${fmtMoney(offer.amount)}) to the final payment, with any other fees charged back? You can change or remove it on the sale.`,
+    message: `${what} came through ${account.name}, which took about ${fmtMoney(offer.amount)}. Add "${offer.label}" (${fmtMoney(offer.amount)}) to the final payment, with any other fees charged back? You can change or remove it on the sale.`,
     confirmLabel: 'Add it', cancelLabel: 'Skip'
   });
   if (!ok) return sale;

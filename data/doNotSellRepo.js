@@ -3,7 +3,7 @@
 // like contacts. Taking someone off the list archives the row (soft delete), and a
 // contact on it shows in the Contacts list again.
 import { db } from './db.js';
-import { makeRepo } from './repoBase.js';
+import { makeRepo, notFound } from './repoBase.js';
 import { DO_NOT_SELL_REFERENCES } from './referenceRegistry.js';
 import { listingProblem, cleanListing, alreadyListed } from './doNotSell.js';
 import { todayYMD } from './dateUtils.js';
@@ -28,7 +28,7 @@ export const doNotSellRepo = {
 
   async update(id, changes) {
     const existing = await db.do_not_sell.get(id);
-    if (!existing) throw new Error(`do_not_sell: no record with id ${id}`);
+    if (!existing) throw notFound('do_not_sell');
     const next = cleanListing({ ...existing, ...changes });
     validate(next);
     return base.update(id, next);

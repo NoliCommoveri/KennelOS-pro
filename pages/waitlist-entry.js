@@ -60,7 +60,7 @@ import {
   kennelBreeds, resolveBreed, prefChangeEffect, autoOffers, closingTrigger, listenParentChoices,
   PREF_FIELD_LABEL, prefValueText, prefChangeSummary, lostSaleFamily, listedName, privateName, publicName, prefPlaces,
   sideSaleOf, sideSaleInOrder, boughtOutOfOrder, pupClaims, isFamilyPageOnly, offerBlocker, nextOfferedTurn, aheadInTheWay, undoPassHolders, turnRespondBy, isTurnOverdue, holdsTurn, isPrepassedRow, turnLengthText,
-  familyDetails, contactForEmail, deadlineLabel, isHeldPick, turnDeadline, prepassTargets, passReasons, passedBefore, nextTurnPrepassNote } from '../data/waitlistRules.js';
+  familyDetails, contactForEmail, deadlineLabel, isHeldPick, turnDeadline, prepassTargets, passReasons, passedBefore, nextTurnPrepassNote, activityBy, unreadActivity } from '../data/waitlistRules.js';
 import { sideDepositDialog, cancelSideSaleDialog } from '../assets/waitlistUI.js';
 import { canShareFiles, shareOrDownload, shareFailText } from '../assets/pdfShare.js';
 import {
@@ -914,13 +914,14 @@ async function afterTrainingApproval(res, staysBefore) {
 
 // Their messages, their status-page activity and the emails she sent (History),
 // newest first.
-const unreadCount = (e) => (e.messages || []).filter((m) => m.from !== 'breeder' && !m.read).length;
+const unreadCount = (e) => unreadActivity(e).length;
+const activityFrom = (m) => (m.kind === 'message' ? 'Message' : m.from === 'server' ? 'KennelOS, while your phone was off' : { you: 'You', kennelos: 'KennelOS' }[activityBy(m)] || 'On their status page');
 function messagesHtml(e) {
   const messages = [...(e.messages || [])].reverse();
   if (!messages.length) return '';
   const unread = unreadCount(e);
   const items = messages.slice(0, 50).map((m) => (m.from === 'breeder' ? emailItemHtml(m) : `<li style="padding:6px 0;border-top:1px solid var(--border);">
-      <div class="faint" style="font-size:0.85em;">${esc(fmtDate(String(m.at).slice(0, 10)))} · ${m.kind === 'message' ? 'Message' : m.from === 'server' ? 'KennelOS, while your phone was off' : 'On their status page'}${m.read ? '' : ' <span class="badge badge-blue">New</span>'}</div>
+      <div class="faint" style="font-size:0.85em;">${esc(fmtDate(String(m.at).slice(0, 10)))} · ${activityFrom(m)}${m.read || activityBy(m) === 'you' ? '' : ' <span class="badge badge-blue">New</span>'}</div>
       <div>${multiline(m.body)}</div></li>`)).join('');
   return `<section class="card">
     <div class="row-between" style="gap:8px;flex-wrap:wrap;"><h2 style="margin:0;">Messages and emails</h2>

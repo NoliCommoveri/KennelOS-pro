@@ -42,7 +42,7 @@ import { readNudgeKey, STEP_OF, REVIEW_STEPS, reviewSummary, readinessProblems, 
 import * as actions from '../data/waitlistActions.js';
 import {
   waitlistConfig, waitlistIsSetUp, entryName, describeOfferChanges, contactMatches, contactMatchReason, privateName, publicName, publicSourceName, listedName,
-  isPupAvailable, eligiblePupsFor, turnIdOf, restoresFamily, overallPositions, isFamilyPageOnly, litterQueue, respondByDate, respondBy, deadlineLabel, turnDeadline, timeLabel, fromMinutes } from '../data/waitlistRules.js';
+  isPupAvailable, eligiblePupsFor, turnIdOf, restoresFamily, overallPositions, isFamilyPageOnly, litterQueue, respondByDate, respondBy, deadlineLabel, turnDeadline, timeLabel, fromMinutes, unreadActivity } from '../data/waitlistRules.js';
 import { hasOwnForm } from '../data/guidedForm.js';
 import { entryQuestions, formQuestions, answerText } from '../data/waitlistForm.js';
 import { backOutItems, backOutSummary, backOutPaidText, suggestOutcome } from '../data/backOut.js';
@@ -212,7 +212,7 @@ class Review {
     for (const n of this.byStep('requests')) {
       const r = readNudgeKey(n.key);
       const e = this.entriesById.get(r.entryId);
-      if (r.kind === 'waitlist-messages') { messages += (e?.messages || []).filter((m) => !m.read && m.kind === 'message').length || 1; continue; }
+      if (r.kind === 'waitlist-messages') { messages += unreadActivity(e).filter((m) => m.kind === 'message').length || 1; continue; }
       const kind = { 'waitlist-pause-request': 'pause', 'waitlist-pref-request': 'pref', 'waitlist-listen-request': 'listen', 'waitlist-companion-request': 'companion', 'waitlist-name-request': 'name' }[r.kind];
       if (kind) { requests[kind] = (requests[kind] || 0) + 1; continue; }
       if (r.kind === 'waitlist-extra-request') {
@@ -370,11 +370,11 @@ class Review {
   }
 
   async message(n, e) {
-    const unread = (e.messages || []).filter((m) => !m.read);
+    const unread = unreadActivity(e);
     const words = unread.filter((m) => m.kind === 'message');
     await this.chat.say(words.length
       ? `<strong>${esc(this.name(e))} wrote on their status page</strong><br>${words.slice(-3).map((m) => `${m.date ? `<span class="faint">${esc(fmtDate(m.date))}</span> ` : ''}${esc(m.body)}`).join('<br>')}`
-      : `<strong>${esc(this.name(e))} did something on their status page</strong><br>${unread.slice(-3).map((m) => esc(m.body)).join('<br>')}`);
+      : `<strong>${esc(n.title)}</strong><br>${unread.slice(-3).map((m) => esc(m.body)).join('<br>')}`);
     const pick = await this.chat.choose([
       ...(words.length ? [{ label: 'Write back', value: 'write', primary: true }] : []),
       { label: 'Mark read', value: 'read', primary: !words.length },

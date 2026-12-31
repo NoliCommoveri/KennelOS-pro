@@ -7,7 +7,7 @@
 // (position from the anchor dates, passes from the offers). This repo keeps
 // Contact.waitlist_status in step with the entries after every write (Spec §0).
 import { db } from './db.js';
-import { makeRepo } from './repoBase.js';
+import { makeRepo, notFound } from './repoBase.js';
 import { WAITLIST_ENTRY_REFERENCES } from './referenceRegistry.js';
 import { assertOwnKennel } from './kennelScope.js';
 import { contactRepo } from './contactRepo.js';
@@ -33,21 +33,21 @@ const NEEDS_CONTACT = ['approved', 'active', 'placed', 'removed'];
 const BUYER_STATUSES = ['approved', 'active', 'placed'];
 
 function validateEntry(c) {
-  if (!STATUSES.includes(c.status)) throw new Error(`Waitlist entry: unknown status "${c.status}".`);
+  if (!STATUSES.includes(c.status)) throw new Error('Choose where this family stands from the list.');
   if (NEEDS_CONTACT.includes(c.status) && !c.contact_id) {
-    throw new Error('Waitlist entry: a contact is required once the family is approved.');
+    throw new Error('Link this family to a contact first.');
   }
   if (!c.contact_id && !(c.application && String(c.application.name || '').trim())) {
-    throw new Error('Waitlist entry: the applicant\'s name is required.');
+    throw new Error('The family\'s name is required.');
   }
   if (c.status === 'placed' && !c.placed_sale_id) {
-    throw new Error('Waitlist entry: a placed family must be linked to its Sale.');
+    throw new Error('Record this family\'s sale first. That places them.');
   }
   if (!WAITLIST_LISTEN_MODE.some((m) => m.value === c.listen_mode)) {
-    throw new Error(`Waitlist entry: unknown listen mode "${c.listen_mode}".`);
+    throw new Error('Choose which litters they want from the list.');
   }
   if (!WAITLIST_PREF_SEX.some((s) => s.value === c.pref_sex)) {
-    throw new Error(`Waitlist entry: unknown sex preference "${c.pref_sex}".`);
+    throw new Error('Choose male, female or either.');
   }
 }
 
@@ -88,7 +88,7 @@ export const waitlistEntryRepo = {
   async create(data) {
     const candidate = withDefaults(data);
     validateEntry(candidate);
-    await assertOwnKennel(candidate.kennel_id, 'Waitlist entry');
+    await assertOwnKennel(candidate.kennel_id);
     const saved = await base.create(candidate);
     await syncContact(saved.contact_id);
     return saved;
@@ -96,11 +96,11 @@ export const waitlistEntryRepo = {
 
   async update(id, changes) {
     const existing = await db.waitlist_entries.get(id);
-    if (!existing) throw new Error(`waitlist_entries: no record with id ${id}`);
+    if (!existing) throw notFound('waitlist_entries');
     const merged = withDefaults({ ...existing, ...changes });
     validateEntry(merged);
     if (changes.kennel_id !== undefined && changes.kennel_id !== existing.kennel_id) {
-      await assertOwnKennel(merged.kennel_id, 'Waitlist entry');
+      await assertOwnKennel(merged.kennel_id);
     }
     // Every change to the matching answers once the family is past review goes in
     // their history (Spec §15.9), so changing one and back is visible to her.

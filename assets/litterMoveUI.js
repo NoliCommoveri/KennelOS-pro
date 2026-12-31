@@ -28,7 +28,7 @@ export async function moveLitterToKennel({ litter, others, kennelName, pairing =
     confirmLabel: 'Next'
   });
   if (!to) return false;
-  await assertOwnKennel(to, 'Litter');
+  await assertOwnKennel(to);
 
   const puppies = await dogRepo.getByLitter(litter.id);
   const sales = (await Promise.all(puppies.map((d) => saleRepo.getByDog(d.id)))).flat();
