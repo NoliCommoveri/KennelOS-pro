@@ -24,6 +24,19 @@ export const OWNERSHIP_TYPE = [
   { value: 'leased_out', label: 'Leased out', badge: 'badge-amber' }
 ];
 
+// Why a dog of hers lives with someone else (Dog.lives_with_reason, beside
+// lives_with_contact_id). An owned dog living elsewhere always has one; a co-owned dog
+// living with its co-owner has none, or Not home yet.
+export const LIVES_WITH_REASON = [
+  { value: 'not_home_yet', label: 'Not home yet',  badge: 'badge-amber' },
+  { value: 'guardian',     label: 'Guardian home', badge: 'badge-neutral' }
+];
+
+// Hers, and still to come home: bought and with its breeder, a trainer or a handler. Kept
+// apart from the dogs at home (the Dogs page's Coming home tab) and out of routine care.
+export const isNotHomeYet = (d) => Boolean(d?.lives_with_contact_id) && d.lives_with_reason === 'not_home_yet'
+  && !['deceased', 'external_reference'].includes(d.status);
+
 // The ownerships an edition's dog form and filters offer: Owned and Co-owned everywhere;
 // External, Leased in and Leased out with externalOwnership; Fostered with
 // fosterArrangement. A dog's current value always stays offered.

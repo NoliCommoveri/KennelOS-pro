@@ -7,7 +7,7 @@
 // here; the litter check-in's care events are built the same way. PURE: no
 // db, no DOM, no clock (callers pass `today` as YYYY-MM-DD). End-State guide §19.
 import { addDaysToYMD, addMonthsToYMD } from './dateUtils.js';
-import { EVENT_TYPES } from './vocab.js';
+import { EVENT_TYPES, isNotHomeYet } from './vocab.js';
 
 // With one heat on record, the next is expected this many months after it began.
 export const ONE_HEAT_INTERVAL_MONTHS = 6;
@@ -25,19 +25,20 @@ export const breedingDogs = (dogs, sex = null) => (dogs || [])
 // The dogs she looks after, the only ones routine care (heats, preventatives,
 // Check in on my dogs, Log events for several dogs, Today's reminders) ever looks at:
 // owned, co-owned, leased in or leased out (never External), and never an
-// External reference, Deceased or Pet home dog, archived or pedigree-only.
+// External reference, Deceased or Pet home dog, archived or pedigree-only, nor one of
+// hers that isn't home yet (vocab.isNotHomeYet): whoever has it gives its care.
 export const CARE_OWNERSHIP = Object.freeze(['owned', 'co_owned', 'fostered', 'leased_in', 'leased_out']);
 export const NOT_CARE_STATUSES = Object.freeze(['external_reference', 'deceased', 'pet_home']);
 export const isCareDog = (d) => Boolean(d) && !d.is_archived && !d.pedigree_only
-  && CARE_OWNERSHIP.includes(d.ownership_type) && !NOT_CARE_STATUSES.includes(d.status);
+  && CARE_OWNERSHIP.includes(d.ownership_type) && !NOT_CARE_STATUSES.includes(d.status) && !isNotHomeYet(d);
 
-// Living with her: not leased out, and not a co-owned dog that lives with its
-// co-owner (lives_with_contact_id). Routine care she gives with her own hands
+// Living with her: not leased out, and not a dog that lives with someone else (its
+// co-owner, a guardian home, its breeder: lives_with_contact_id). Routine care she gives with her own hands
 // (this month's preventatives, the heat watch) asks only about these: she can't
 // dose a dog that lives elsewhere, and a nudge she can't honestly clear comes back
 // every month (review K09-6).
 export const livesHere = (d) => Boolean(d) && d.ownership_type !== 'leased_out'
-  && !(d.ownership_type === 'co_owned' && d.lives_with_contact_id);
+  && !(['owned', 'co_owned'].includes(d.ownership_type) && d.lives_with_contact_id);
 
 // A dam whose next heat isn't worth watching for yet: bred or confirmed pregnant
 // (a pairing still before its due date, or within BUSY_AFTER_DUE_DAYS of it), an

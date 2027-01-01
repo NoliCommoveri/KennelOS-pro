@@ -26,7 +26,7 @@ import { websiteLinkOffered } from '../data/kennelportApi.js';
 import { getActiveKennelId, resolveKennelIdForWrite, SCOPED_OWNERSHIP } from '../data/kennelScope.js';
 import { renderDogScopeNotice } from '../assets/kennelScopeUI.js';
 import {
-  SEX, DOG_STATUS, DISPOSITION, OWNERSHIP_TYPE, ownershipOffered, PAIRING_TYPE, PAIRING_STATUS,
+  SEX, DOG_STATUS, DISPOSITION, OWNERSHIP_TYPE, ownershipOffered, LIVES_WITH_REASON, isNotHomeYet, PAIRING_TYPE, PAIRING_STATUS,
   REGISTRATION_TYPE, SALE_STATUS, STUD_SERVICE_DIRECTION, STUD_SERVICE_STATUS,
   LITTER_STATUS, LITTER_DELIVERY_TYPE, WHELPED_OR_LATER, EVENT_TYPES, descriptor, COI_METHOD_SUGGESTIONS, CONTRACT_TYPE, CONTRACT_STATUS,
   SHOW_ENTRY_STATUS, TITLE_TRACKS, PARENT_TESTS_SHOWN
@@ -286,6 +286,27 @@ function breederKennelOptions(current) {
   return `<option value="">— none —</option>` + opts;
 }
 
+// Who the dog lives with: a co-owned dog, its co-owners; an owned one, anyone but herself.
+// With someone else, why: an owned dog always says (Not home yet to start with); a co-owned
+// one living with its co-owner only when it's still to come home. dogRepo.livesWithFix
+// keeps the three fields in step on save.
+function livesWithFields(d, coOwners) {
+  const co = d.ownership_type === 'co_owned';
+  if (!co && d.ownership_type !== 'owned') return '';
+  const current = d.lives_with_contact_id || '';
+  const ids = co ? [...coOwners]
+    : ctx.allContacts.filter((c) => c.id === current || (c.id !== getMyContactId() && (ctx.pickerArchived || !c.is_archived))).map((c) => c.id);
+  const away = Boolean(current) && ids.includes(current);
+  const reason = d.lives_with_reason || (co ? '' : 'not_home_yet');
+  const reasons = co ? [{ value: '', label: 'It lives there' }, ...LIVES_WITH_REASON.filter((r) => r.value === 'not_home_yet')] : LIVES_WITH_REASON;
+  const hint = co && websiteLinkOffered()
+    ? 'Where this dog lives now. Living with a co-owner, it shows only under Co-owned on your website, with their kennel when you name it; living with you, like your own dogs.'
+    : co ? 'Where this dog lives now.' : 'Still with the breeder, a trainer or a handler? Pick them.';
+  return field('Lives with', `<select id="f-lives_with_contact_id"><option value="">Me</option>${ids.map((id) => `<option value="${esc(id)}"${id === current ? ' selected' : ''}>${esc(contactName(id) || 'A co-owner')}</option>`).join('')}</select>`, { hint })
+    + (away ? field('Why there', `<select id="f-lives_with_reason">${vocabOptions(reasons, reason)}</select>`, { hint: 'Not home yet: listed under Coming home, apart from your dogs at home.' }) : '')
+    + (away && reason === 'not_home_yet' ? field('Expected home', `<input id="f-expected_home_date" type="date" value="${esc(d.expected_home_date || '')}">`) : '');
+}
+
 // --- Rendering: read-only view ------------------------------------------
 function row(label, valueHtml) {
   return valueHtml ? `<dt>${esc(label)}</dt><dd>${valueHtml}</dd>` : '';
@@ -319,13 +340,26 @@ function renderView() {
       ${d.pedigree_only ? '' : `${row('Ownership', badge(OWNERSHIP_TYPE, d.ownership_type))}
       ${row('Owner', esc(contactName(d.owner_contact_id)))}
       ${row('Co-owners', coOwners)}
-      ${d.ownership_type === 'co_owned' ? row('Lives with', d.lives_with_contact_id ? esc(contactName(d.lives_with_contact_id)) : 'You') : ''}
+      ${d.ownership_type === 'co_owned' || d.lives_with_contact_id ? row('Lives with', `${d.lives_with_contact_id ? esc(contactName(d.lives_with_contact_id)) : 'You'}${d.lives_with_reason ? ` ${badge(LIVES_WITH_REASON, d.lives_with_reason)}` : ''}`) : ''}
+      ${isNotHomeYet(d) ? row('Expected home', `${d.expected_home_date ? esc(fmtDate(d.expected_home_date)) : 'No date yet'} <button type="button" class="btn btn-sm" id="btn-home-now">Home now</button>`) : ''}
       ${row('Kennel', esc(kennelName(d.kennel_id)))}
       ${row('Status', badge(DOG_STATUS, d.status) + (d.status_date ? ` <span class="faint">since ${esc(fmtDate(d.status_date))}</span>` : ''))}`}
       ${d.status === 'puppy' ? row('Disposition', d.disposition ? badge(DISPOSITION, d.disposition) : '') : ''}
       ${d.status === 'puppy' ? row('Intended registration', d.intended_registration ? badge(REGISTRATION_TYPE, d.intended_registration) : '') : ''}
       ${row('Notes', d.notes ? esc(d.notes).replace(/\n/g, '<br>') : '')}
     </dl>`;
+  document.getElementById('btn-home-now')?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    try {
+      const { dogIsHome } = await import('../data/homecoming.js');
+      await dogIsHome(d.id);
+      ctx.original = await dogRepo.getById(d.id);
+      renderAll();
+    } catch (err) {
+      e.target.disabled = false;
+      showError(err.message || String(err));
+    }
+  });
 }
 
 // Country of origin (Dog Titles Field Plan D8): the field, else the import
@@ -399,9 +433,7 @@ function renderEdit() {
       ${field('Breeder kennel', `<select id="f-breeder_kennel_id">${breederKennelOptions(d.breeder_kennel_id)}</select>`, { hint: 'The kennel that produced this dog — your own for an in-house litter, or an outside kennel for a dog you acquired.' })}
       ${field('Owner', `<select id="f-owner_contact_id">${contactOptions(d.owner_contact_id)}</select>`, { hint: 'Required for external / leased-in dogs. For a fostered pup, the foster partner.' })}
       ${field('Co-owners', `<select id="f-co_owner_contact_ids" multiple size="4">${coOptions}</select>`, { hint: 'Ctrl/Cmd-click to select multiple.' })}
-      ${d.ownership_type === 'co_owned' ? field('Lives with', `<select id="f-lives_with_contact_id"><option value="">Me</option>${[...coSelected].map((id) => `<option value="${esc(id)}"${id === d.lives_with_contact_id ? ' selected' : ''}>${esc(contactName(id) || 'A co-owner')}</option>`).join('')}</select>`, {
-        hint: websiteLinkOffered() ? 'Where this dog lives now. Living with a co-owner, it shows only under Co-owned on your website, with their kennel when you name it; living with you, like your own dogs.' : 'Where this dog lives now.'
-      }) : ''}
+      ${livesWithFields(d, coSelected)}
       ${editionFlags.multiKennel ? field('Kennel', `<select id="f-kennel_id">${kennelOptions(d.kennel_id, d.ownership_type)}</select>`, {
         required: SCOPED_OWNERSHIP.has(d.ownership_type),
         hint: SCOPED_OWNERSHIP.has(d.ownership_type)
@@ -424,6 +456,11 @@ function renderEdit() {
     ctx.draft = readForm();
     renderEdit();
   });
+
+  // Someone else, or why: what's asked next follows.
+  for (const id of ['f-lives_with_contact_id', 'f-lives_with_reason']) {
+    document.getElementById(id)?.addEventListener('change', () => { ctx.draft = readForm(); renderEdit(); document.getElementById(id)?.focus(); });
+  }
 
   if (isPedigreeOnlyEdit()) {
     for (const id of ['f-ownership_type', 'f-status', 'f-owner_contact_id', 'f-co_owner_contact_ids', 'f-lives_with_contact_id', 'f-kennel_id']) {
@@ -723,9 +760,14 @@ function readForm() {
     breeder_kennel_id: val('f-breeder_kennel_id') || null,
     owner_contact_id: val('f-owner_contact_id') || null,
     co_owner_contact_ids: coSel ? [...coSel.selectedOptions].map((o) => o.value) : [],
-    // Only a co-owned dog lives with a co-owner, and only one of its own (dogRepo
-    // clears any other on save).
+    // dogRepo.livesWithFix clears what doesn't fit the ownership on save.
     lives_with_contact_id: document.getElementById('f-lives_with_contact_id') ? (val('f-lives_with_contact_id') || null) : null,
+    lives_with_reason: val('f-lives_with_contact_id')
+      ? (document.getElementById('f-lives_with_reason') ? val('f-lives_with_reason') : ctx.draft?.lives_with_reason) || (val('f-ownership_type') === 'owned' ? 'not_home_yet' : null)
+      : null,
+    expected_home_date: val('f-lives_with_contact_id')
+      ? (document.getElementById('f-expected_home_date') ? val('f-expected_home_date') : ctx.draft?.expected_home_date) || null
+      : null,
     // The picker is absent in two different situations, which mean opposite
     // things: in a single-kennel edition (Lite) it is never rendered at all and
     // the draft's already-resolved kennel must SURVIVE; anywhere else its absence

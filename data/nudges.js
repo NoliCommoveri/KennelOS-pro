@@ -49,7 +49,7 @@ import { todayYMD, kennelToday, kennelNow, monthsBetween, addDaysToYMD } from '.
 // A heat with no end date logged is taken as over this many days after it started
 // (a typical heat runs about three weeks), for the "record a pairing?" nudge.
 export const HEAT_OPEN_DAYS = 21;
-import { descriptor, PAIRING_STATUS, LITTER_STATUS, SALE_STATUS, DISPOSITION, isOpenSale, PAIRING_ENDED_STATUSES, WHELPED_OR_LATER } from './vocab.js';
+import { descriptor, PAIRING_STATUS, LITTER_STATUS, SALE_STATUS, DISPOSITION, isOpenSale, PAIRING_ENDED_STATUSES, WHELPED_OR_LATER, isNotHomeYet } from './vocab.js';
 import { isDepositOverdue } from './saleChecks.js';
 import { editionFlags } from './editionConfig.js';
 import { showRecordFrom } from './showPoints.js';
@@ -387,7 +387,8 @@ export async function computeNudges() {
   for (const d of scopedDogs) {
     // Born: her date of birth, else her litter's whelp date (review K09-10).
     const born = d.date_of_birth || (d.litter_id ? littersByIdAll.get(d.litter_id)?.whelp_date : null);
-    if (d.status !== 'puppy' || d.disposition !== 'keeping' || !born) continue;
+    // One not home yet waits until it's here.
+    if (d.status !== 'puppy' || d.disposition !== 'keeping' || !born || isNotHomeYet(d)) continue;
     const kennel = d.kennel_id ? kennelsById.get(d.kennel_id) : null;
     if (!kennel || kennel.promote_nudge_enabled !== true) continue;
     const threshold = d.sex === 'male' ? kennel.promote_age_male_months
@@ -404,6 +405,19 @@ export async function computeNudges() {
       actions: [
         { label: 'Promote', run: async () => { await dogRepo.update(d.id, { status: 'active_breeding', status_date: today }); } }
       ]
+    });
+  }
+
+  // A dog not home yet whose expected date has come. Home now settles it; a later date on
+  // its page does too.
+  for (const d of scopedDogs) {
+    if (!isNotHomeYet(d) || !d.expected_home_date || d.expected_home_date > today) continue;
+    nudges.push({
+      key: `homecoming:${d.id}:${d.expected_home_date}`,
+      title: `Is ${d.call_name || 'your dog'} home?`,
+      detail: `Expected ${d.expected_home_date}.`,
+      subjectHref: `dog.html?id=${encodeURIComponent(d.id)}`,
+      actions: [{ label: 'Home now', run: async () => { await (await import('./homecoming.js')).dogIsHome(d.id, today); } }]
     });
   }
 

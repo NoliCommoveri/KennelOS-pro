@@ -8,7 +8,7 @@ import { createListView } from '../assets/listView.js';
 import { dogInScope } from '../data/kennelScope.js';
 import { badge, fmtDate, esc, param, wireActionMenu } from '../assets/ui.js';
 import { websiteLinkOffered } from '../data/kennelportApi.js';
-import { descriptor, SEX, DOG_STATUS, DISPOSITION, OWNERSHIP_TYPE, ownershipOffered, EVENT_TYPES, COLLAR_COLOR, dogListOrder, dogStatusOrder, dogSexOrder } from '../data/vocab.js';
+import { descriptor, SEX, DOG_STATUS, DISPOSITION, OWNERSHIP_TYPE, ownershipOffered, EVENT_TYPES, COLLAR_COLOR, dogListOrder, dogStatusOrder, dogSexOrder, isNotHomeYet } from '../data/vocab.js';
 import { eventRepo } from '../data/eventRepo.js';
 import { openEventForm } from '../assets/eventForm.js';
 import { breedingDogs, homeDogs, preventativeGaps } from '../data/dogCare.js';
@@ -53,21 +53,23 @@ const PUPPY_DISPOSITION_ORDER = ['available', 'placed', 'undecided', 'health_hol
 
 const NOT_BREEDING_STATUSES = ['retired_breeding', 'pet_home', 'deceased'];
 
+// A dog not home yet is in Coming home (and All), never among the dogs at home.
 const BUCKETS = {
+  coming_home: { baseFilter: isNotHomeYet, sort: dogListOrder },
   // Within each disposition section: sex, then name A→Z (dogListOrder — status is
   // the same for every puppy).
   puppies: {
-    baseFilter: (d) => d.status === 'puppy',
+    baseFilter: (d) => d.status === 'puppy' && !isNotHomeYet(d),
     sort: dogListOrder,
     groupBy: { key: (d) => d.disposition || 'undecided', groups: PUPPY_DISPOSITION_ORDER.map((v) => ({ value: v, label: descriptor(DISPOSITION, v).label })) }
   },
   breeding: {
-    baseFilter: (d) => d.status === 'active_breeding',
+    baseFilter: (d) => d.status === 'active_breeding' && !isNotHomeYet(d),
     sort: dobAscUndatedLast,
     groupBy: { key: (d) => d.sex, groups: ['male', 'female', 'unknown'].map((v) => ({ value: v, label: descriptor(SEX, v).label })) }
   },
   not_breeding: {
-    baseFilter: (d) => NOT_BREEDING_STATUSES.includes(d.status),
+    baseFilter: (d) => NOT_BREEDING_STATUSES.includes(d.status) && !isNotHomeYet(d),
     sort: dobAscUndatedLast,
     groupBy: { key: (d) => d.status, groups: NOT_BREEDING_STATUSES.map((v) => ({ value: v, label: descriptor(DOG_STATUS, v).label })) }
   },
@@ -126,7 +128,11 @@ async function init() {
     // Website (a ✓ when the dog shows on her KennelPort website) only where the
     // website link is offered, as on the dog page.
     columns: [
-      { header: 'Call name', sortable: true, sortFn: nameAsc, cell: (d) => `${collarDot(d)}<strong>${esc(d.call_name)}</strong>` },
+      { header: 'Call name', sortable: true, sortFn: nameAsc, cell: (d) => `${collarDot(d)}<strong>${esc(d.call_name)}</strong>${bucket !== 'coming_home' && isNotHomeYet(d) ? ' <span class="badge badge-amber">Not home yet</span>' : ''}` },
+      ...(bucket === 'coming_home' ? [
+        { header: 'With', cell: (d) => esc(contactName(d.lives_with_contact_id) || '—') },
+        { header: 'Expected', cell: (d) => d.expected_home_date ? esc(fmtDate(d.expected_home_date)) : '<span class="faint">—</span>' }
+      ] : []),
       { header: 'Registered name', sortable: true, sortFn: registeredNameAsc, collapse: true, cell: (d) => d.registered_name ? esc(d.registered_name) : '<span class="faint">—</span>' },
       { header: 'Sex', sortable: true, sortFn: dogSexOrder, cell: (d) => sexBadge(d.sex) },
       { header: 'Registry', collapse: true, cell: (d) => d.registry ? esc(registryLabel(d.registry)) : '<span class="faint">—</span>' },
@@ -134,10 +140,15 @@ async function init() {
       { header: 'DOB', sortable: true, sortFn: dobAscUndatedLast, collapse: true, cell: (d) => d.date_of_birth ? esc(fmtDate(d.date_of_birth)) : '<span class="faint">—</span>' },
       { header: 'Status', sortable: true, sortFn: dogStatusOrder, cell: (d) => badge(DOG_STATUS, d.status) },
       { header: 'Disposition', sortable: true, sortFn: dispositionAsc, collapse: true, cell: (d) => d.disposition ? esc(descriptor(DISPOSITION, d.disposition).label) : '<span class="faint">—</span>' },
-      ...(websiteLinkOffered() ? [{ header: 'Website', className: 'col-center', sortable: true, sortFn: websiteFirst, cell: (d) => d.show_on_website ? '<span title="Shown on website" aria-label="Shown on website">✓</span>' : '' }] : [])
+      ...(websiteLinkOffered() ? [{ header: 'Website', className: 'col-center', collapse: bucket === 'coming_home', sortable: true, sortFn: websiteFirst, cell: (d) => d.show_on_website ? '<span title="Shown on website" aria-label="Shown on website">✓</span>' : '' }] : [])
     ],
     onRowClick: (d) => { location.href = `dog.html?id=${encodeURIComponent(d.id)}`; },
-    load: (o) => dogRepo.getAll(o),
+    // The Coming home tab shows while there's a dog in it.
+    load: async (o) => {
+      const dogs = await dogRepo.getAll(o);
+      document.getElementById('tab-coming-home').hidden = bucket !== 'coming_home' && !dogs.some((d) => !d.is_archived && dogInScope(d) && isNotHomeYet(d));
+      return dogs;
+    },
     emptyText: BUCKETS[bucket] ? 'No dogs in this bucket yet.' : 'No dogs yet. Click “+ Add Dog” to create the first record.',
     // Roster's CSV export (Navigation Consolidation Plan v1 §3/§6) — same column
     // set as roster.html, now available directly from the Dogs hub.
@@ -153,7 +164,8 @@ async function init() {
         { header: 'Status', value: (d) => label(DOG_STATUS, d.status) },
         { header: 'Disposition', value: (d) => label(DISPOSITION, d.disposition) },
         { header: 'Ownership', value: (d) => label(OWNERSHIP_TYPE, d.ownership_type) },
-        { header: 'Owner', value: (d) => contactName(d.owner_contact_id) }
+        { header: 'Owner', value: (d) => contactName(d.owner_contact_id) },
+        { header: 'Lives with', value: (d) => contactName(d.lives_with_contact_id) }
       ]
     }
   });

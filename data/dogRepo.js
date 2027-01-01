@@ -1,7 +1,7 @@
 // dogRepo.js — all Dexie access for the single Dog table (breeding stock,
 // puppies, and external dogs all live here; life-stage changes are `status`
 // updates on the same record, never a new row — CLAUDE.md).
-import { COLLAR_COLOR } from './vocab.js';
+import { COLLAR_COLOR, LIVES_WITH_REASON } from './vocab.js';
 import { db } from './db.js';
 import { makeRepo, requireFields, notFound, nowIso, newId } from './repoBase.js';
 import { DOG_REFERENCES } from './referenceRegistry.js';
@@ -205,12 +205,27 @@ function withRegistrations(record) {
   return out;
 }
 
-// Which co-owner a co-owned dog lives with now (empty: with her). Only a co-owned
-// dog has one, and only one of its own co-owners: a value that stops being either
+// Who a dog lives with now (empty: with her). A co-owned dog, one of its own co-owners; an
+// owned dog, anyone, with why (LIVES_WITH_REASON). A value that stops being either
 // (ownership changed, that co-owner taken off) is cleared, here, for every writer.
 export function livesWithOk(record) {
   const id = record.lives_with_contact_id;
-  return !id || (record.ownership_type === 'co_owned' && (record.co_owner_contact_ids || []).includes(id));
+  if (!id) return true;
+  if (record.ownership_type === 'owned') return LIVES_WITH_REASON.some((r) => r.value === record.lives_with_reason);
+  return record.ownership_type === 'co_owned' && (record.co_owner_contact_ids || []).includes(id);
+}
+
+// What to clear so who it lives with, why and its expected date agree: no reason without a
+// person, no Guardian home on a co-owned dog, no expected date unless Not home yet.
+export function livesWithFix(record) {
+  const fix = {};
+  const ok = livesWithOk(record);
+  if (!ok) fix.lives_with_contact_id = null;
+  const reason = ok && record.lives_with_contact_id ? record.lives_with_reason : null;
+  const keep = reason === 'not_home_yet' || (reason === 'guardian' && record.ownership_type === 'owned');
+  if (record.lives_with_reason && !keep) fix.lives_with_reason = null;
+  if (record.expected_home_date && reason !== 'not_home_yet') fix.expected_home_date = null;
+  return fix;
 }
 
 function nullDispositionIfNotPuppy(record) {
@@ -263,7 +278,7 @@ export const dogRepo = {
     // Edition cap hook (§3/§4 of the cap spec). Default (Pro/shared) is a no-op;
     // Lite throws CapExceededError here when adding a new counting dog at the cap.
     await enforceDogCap({ candidate: data, existing: null, id: null });
-    if (!livesWithOk(data)) data = { ...data, lives_with_contact_id: null };
+    data = { ...data, ...livesWithFix(data) };
     return base.create(nullCollarIfNotPup(nullDispositionIfNotPuppy(data)));
   },
 
@@ -296,7 +311,7 @@ export const dogRepo = {
     if (merged.status !== 'puppy' && merged.disposition != null) {
       changes = { ...changes, disposition: null };
     }
-    if (!livesWithOk(merged)) changes = { ...changes, lives_with_contact_id: null };
+    changes = { ...changes, ...livesWithFix(merged) };
     if (merged.collar_color != null && !keepsCollar(merged)) changes = { ...changes, collar_color: null };
     return base.update(id, changes);
   },

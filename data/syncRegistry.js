@@ -64,6 +64,9 @@ export const SYNC_REGISTRY = Object.freeze({
       // shows on her website comes from it (KennelPort's Co_Owned_Dogs_Plan.md); a contact
       // id, like co_owner_contact_ids.
       'lives_with_contact_id',
+      // Why it lives with someone else (not home yet, a guardian home) and when it's
+      // expected home: a word and a date, nothing about the person.
+      'lives_with_reason', 'expected_home_date',
       'pedigree_only', // without it a cloud restore would turn every ancestor into a kennel dog
       'status_date', // when its status last changed: the other half of status, nothing personal (Review Remainder R1, owner decision 2026-11-19)
       'additional_registrations', // the dog's other registries and numbers; the same kind of data as registry/registration_number
