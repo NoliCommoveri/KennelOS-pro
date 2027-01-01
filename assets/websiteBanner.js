@@ -19,11 +19,13 @@
 // records changed since the last compare (settings.getDataChangedAt), on a new
 // day (the bundle counts from today's date), or when nothing is kept (a link,
 // a send or a site answer clears it: kennelportLinkStore.js). After a change
-// while the page is open, it compares CHECK_DELAY_MS later, as before.
+// while the page is open, it compares CHECK_DELAY_MS later, as before. At most once an
+// hour a page also asks each website what it takes now (refreshWebsiteFacts), and
+// compares again when that changed: an update to KennelPort can give her something new to send.
 import { ownKennels } from '../data/kennelScope.js';
 import { kennelRepo } from '../data/kennelRepo.js';
 import { getWebsiteLink } from '../data/kennelportLinkStore.js';
-import { pendingWebsiteChanges } from '../data/kennelportLink.js';
+import { pendingWebsiteChanges, refreshWebsiteFacts } from '../data/kennelportLink.js';
 import { todayYMD } from '../data/dateUtils.js';
 import {
   CLOUD_DATA_CHANGED_EVENT, getWebsiteLaterFor, setWebsiteLaterFor, getWebsitePublishOnSend,
@@ -50,6 +52,13 @@ export async function websiteWaiting() {
     if (ch.never || ch.lines.length) out.push({ kennel, lines: ch.lines || [], never: Boolean(ch.never), portal: Boolean(link.site?.portal_feed) });
   }
   return out;
+}
+
+// Ask each linked website for its facts when they're due. → whether any changed.
+export async function refreshFacts() {
+  let changed = false;
+  for (const kennel of await ownKennels()) if (await refreshWebsiteFacts(kennel.id)) changed = true;
+  return changed;
 }
 
 // One string for what's waiting, so "Later" holds only until it changes.
@@ -164,5 +173,6 @@ export function startWebsiteBanner({ el = null, win = globalThis } = {}) {
   // wired); a compare runs after first paint only when that answer may be stale.
   draw();
   if (!compareIsFresh(cache, { dataChangedAt: getDataChangedAt() })) idle(win, () => { if (!timer) check(); });
+  idle(win, () => { refreshFacts().then((changed) => { if (changed) schedule(); }).catch(() => {}); });
   return { check, stop: () => win.removeEventListener?.(CLOUD_DATA_CHANGED_EVENT, schedule) };
 }

@@ -13,7 +13,8 @@
 // again and what has gone since goes as `removed`.
 // `site` is what KennelPort said last (each answer refreshes it). `kept_website`:
 // the site address she said Keep mine to, for the kennel record's website.
-// A device choice, like the rest of the row.
+// A device choice, like the rest of the row. `site_checked_at`: when the website strip last
+// asked the site for its facts (kennelportLink.refreshWebsiteFacts).
 //
 // Never in exportAll, a backup, a snapshot, a sync or a restore (db.dataTables()
 // leaves device_secrets out), so a restored or synced device connects on its own.
@@ -55,6 +56,17 @@ export async function noteWebsiteAnswer(kennelId, { site, summary, kept_website,
   forgetStrip();
 }
 
+// The site's facts, asked for on their own (kennelportLink.refreshWebsiteFacts). The
+// strip's kept compare goes only when they changed. → whether they did.
+export async function noteWebsiteFacts(kennelId, site) {
+  const row = await getWebsiteLink(kennelId);
+  if (!row) return false;
+  const changed = Boolean(site) && JSON.stringify(site) !== JSON.stringify(row.site);
+  await db.device_secrets.put({ ...row, ...(changed ? { site } : {}), site_checked_at: new Date().toISOString() });
+  if (changed) forgetStrip();
+  return changed;
+}
+
 // After the portal's family feed was sent (portalFeedSync.js): what went, and
 // what it stands for. `site` refreshes the facts (portal_feed off, say).
 // `checked`: the site was just asked for its facts (portal_checked_at).
@@ -67,6 +79,8 @@ export async function notePortalSent(kennelId, { sent, known, site, checked = fa
     ...(checked ? { portal_checked_at: new Date().toISOString() } : {}),
     ...(sent ? { portal_sent: sent, portal_known: known || [], portal_sent_at: new Date().toISOString() } : {})
   });
+  // What the site takes may have changed with its facts: compare again.
+  if (site && JSON.stringify(site) !== JSON.stringify(row.site)) forgetStrip();
 }
 
 // How the puppy portal's last send went (portalFeedSync.js), for Settings' Your

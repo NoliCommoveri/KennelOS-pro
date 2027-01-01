@@ -35,6 +35,7 @@ import { descriptor, EVENT_TYPES } from './vocab.js';
 import { db, dataTables } from './db.js';
 import { todayYMD } from './dateUtils.js';
 import { nameKey } from './dogSearch.js';
+import { registryName } from './registryCountries.js';
 
 export const DOG_CARD_VERSION = 1;
 export const DOG_CARD_PARAM = 'dogcard';
@@ -357,7 +358,7 @@ function ancestorLookalikes(cardDog, all) {
 
 // An ancestor's automatic match: the same registry and registration number, both given.
 const sameRegistration = (cardDog, d) => !d.public_id && text(cardDog.registry) && text(cardDog.registrationNumber)
-  && lower(d.registry) === lower(cardDog.registry) && lower(d.registration_number) === lower(cardDog.registrationNumber);
+  && lower(registryName(d.registry)) === lower(registryName(cardDog.registry)) && lower(d.registration_number) === lower(cardDog.registrationNumber);
 
 async function eventPlan(cardDog, existing) {
   const mine = existing ? await eventRepo.getForSubject('dog', existing.id, { includeArchived: true }) : [];

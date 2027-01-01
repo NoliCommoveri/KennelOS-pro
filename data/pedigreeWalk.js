@@ -9,7 +9,7 @@
 // itself or one of its own descendants on that line (a loop in the data) stops
 // that line rather than repeating.
 
-export const MAX_GENERATIONS = 4;
+export const MAX_GENERATIONS = 5;
 
 // → [{ dog, path, generation }], generation 1 = a parent. A missing parent id, or
 // one that isn't in `dogsById`, ends that line.

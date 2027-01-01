@@ -125,14 +125,132 @@ export const REGISTRY_COUNTRIES = Object.freeze({
 export const normCode = (code) => String(code ?? '').toUpperCase().replace(/\./g, '')
   .replace(/\s+/g, ' ').trim().replace(/-$/, '');
 
-const BY_CODE = new Map();
+// Each country's registry by its own name, in plain letters with no accents (the owner,
+// 2027-01-01): the FCI's list of members (fci.be/en/members, read that day), less any
+// initials or translation after the name, and shortened for France and Finland. The United
+// Kingdom's is the club's own (The Royal Kennel Club since 2024). Left out: AKC and UKC,
+// known by their initials, and Jordan, which the list doesn't have.
+export const REGISTRY_NAMES = Object.freeze({
+  'South Africa': 'Kennel Union of Southern Africa',
+  Albania: 'Federata Kinologjike e Shqiperise',
+  Germany: 'Verband fur das Deutsche Hundewesen',
+  Argentina: 'Federacion Cinologica Argentina',
+  Armenia: "Armenian Dog-Lovers' Association",
+  Australia: 'Dogs Australia',
+  Austria: 'Osterreichischer Kynologenverband',
+  Azerbaijan: 'Kennel Union of the Republic of Azerbaijan',
+  Belgium: 'Union Royale Cynologique Saint Hubert',
+  Belarus: 'Belorussian Cynological Union',
+  'Bosnia-Herzegovina': 'Kinoloski Savez u Bosni i Hercegovini',
+  Brazil: 'Confederacao Brasileira de Cinofilia',
+  Bulgaria: 'Bulgarian National Federation of Cynology',
+  Chile: 'Kennel Club de Chile',
+  China: 'China Kennel Union',
+  Cyprus: 'Cyprus Kennel Club',
+  Colombia: 'Asociacion Club Canino Colombiano',
+  Croatia: 'Hrvatski Kinoloski Savez',
+  Denmark: 'Dansk Kennel Klub',
+  Egypt: 'Egyptian Kennel Federation',
+  'El Salvador': 'Asociacion Canofila Salvadorena',
+  'United Arab Emirates': 'Sharjah Kennel Centre',
+  Ecuador: 'Asociacion Ecuatoriana de Registros Caninos',
+  Spain: 'Real Sociedad Canina de Espana',
+  Estonia: 'Eesti Kennelliit',
+  Finland: 'Suomen Kennelliitto',
+  France: 'Societe Centrale Canine',
+  Georgia: 'Federation Cynologique de Georgie',
+  Ghana: 'Kennel Union of Ghana',
+  Gibraltar: 'Gibraltar Kennel Club',
+  Greece: 'Kennel Club of Greece',
+  Honduras: 'Asociacion Canofila de Honduras',
+  Hungary: 'Magyar Ebtenyesztok Orszagos Egyesuleteinek Szovetsege',
+  India: 'Kennel Club of India',
+  Indonesia: 'Perkumpulan Kinologi Indonesia',
+  Iran: 'Iran Kennel Club',
+  Ireland: 'Irish Kennel Club',
+  Iceland: 'Icelandic Kennel Club',
+  Israel: 'Israel Kennel Club',
+  Italy: 'Ente Nazionale della Cinofilia Italiana',
+  Japan: 'Japan Kennel Club',
+  Kazakhstan: 'Union of Cynologists of Kazakhstan',
+  Kyrgyzstan: 'Union of Cynologists of Kyrgyz Republic',
+  Kosovo: 'Federata Kinologjike e Kosoves',
+  Kuwait: 'Kuwait Kennel Club',
+  Latvia: 'Latvijas Kinologiska Federacija',
+  Lebanon: 'The Kennel Club of Lebanon',
+  Lithuania: 'Lietuvos Kinologu Draugija',
+  Luxembourg: 'Federation Cynologique Luxembourgeoise',
+  'North Macedonia': 'Kennel Association of the Republic of Macedonia',
+  Madagascar: 'Association des Cynophiles de Madagascar',
+  Malaysia: 'Malaysian Kennel Association',
+  Malta: 'Malta Kennel Club',
+  Morocco: 'Societe Centrale Canine Marocaine',
+  Mexico: 'Federacion Canofila Mexicana',
+  Moldova: 'Uniunea Chinologica din Moldova',
+  Monaco: 'Societe Canine de Monaco',
+  Mongolia: 'Mongolian Kynological Federation',
+  Montenegro: 'Kinoloski Savez Crne Gore',
+  Myanmar: 'Myanmar Kennel Club',
+  Nicaragua: 'Asociacion Canina Nicaraguense',
+  Nigeria: 'Canine Owners & Breeders Association, Nigeria',
+  Norway: 'Norsk Kennel Klub',
+  'New Zealand': 'Dogs New Zealand',
+  Pakistan: 'Kennel Club of Pakistan',
+  Panama: 'Club Canino de Panama',
+  Paraguay: 'Paraguay Kennel Club',
+  Netherlands: 'Raad van Beheer op Kynologisch Gebied in Nederland',
+  Peru: 'Kennel Club Peruano',
+  Philippines: 'Philippine Canine Club, Inc.',
+  Poland: 'Zwiazek Kynologiczny w Polsce',
+  'Puerto Rico': 'Federacion Canofila de Puerto Rico',
+  Portugal: 'Clube Portugues de Canicultura',
+  'South Korea': 'Korea Kennel Federation',
+  'Dominican Republic': 'Federacion Canina Dominicana',
+  'Czech Republic': 'Ceskomoravska Kynologicka Unie',
+  Romania: 'Asociatia Chinologica Romana',
+  'United Kingdom': 'The Royal Kennel Club',
+  Russia: 'Russian Kynological Federation',
+  'San Marino': 'Kennel Club San Marino',
+  Serbia: 'Kinoloski Savez Republike Srbije',
+  Singapore: 'Singapore Kennel Club',
+  Slovakia: 'Slovenska Kynologicka Jednota',
+  Slovenia: 'Kinoloska zveza Slovenije',
+  'Sri Lanka': 'The Kennel Association of Lanka',
+  Sweden: 'Svenska Kennelklubben',
+  Switzerland: 'Schweizerische Kynologische Gesellschaft',
+  Taiwan: 'Kennel Club of Taiwan',
+  Thailand: 'The Kennel Association of Thailand',
+  Tunisia: 'Centrale Canine Tunisienne',
+  Turkey: 'Kopek Irklari ve Kinoloji Federasyonu',
+  Ukraine: 'Ukrainian Kennel Union',
+  Uruguay: 'Kennel Club Uruguayo',
+  Uzbekistan: 'Kynological Federation of Uzbekistan',
+  Venezuela: 'Federacion Canina de Venezuela',
+  Vietnam: 'Vietnam Kennel Association'
+});
+// A studbook of its own rather than the country's club: its code stays as written.
+const OWN_BOOK = new Set(['SUCHNO']);
+
+// How a code or a name is looked up: normCode, with accents dropped ("RLŠVK" = "RLSVK").
+const lookupKey = (text) => normCode(String(text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+
+const BY_CODE = new Map(); // a code's or a registry name's key → its country
+const NAME_OF = new Map(); // the same → the registry's name
 for (const [country, codes] of Object.entries(REGISTRY_COUNTRIES)) {
-  for (const c of codes) BY_CODE.set(normCode(c), country);
+  const name = REGISTRY_NAMES[country];
+  for (const c of [...codes, ...(name ? [name] : [])]) {
+    BY_CODE.set(lookupKey(c), country);
+    if (name && !OWN_BOOK.has(c)) NAME_OF.set(lookupKey(c), name);
+  }
 }
 
-// The country a registry code belongs to, or '' when it's not on the map.
+// A registry by its name: "KSS" or "JR" → "Kinoloski Savez Republike Srbije". Whatever
+// isn't on the list (AKC, UKC, CKC, one typed her own way) comes back as it was, trimmed.
+export const registryName = (text) => NAME_OF.get(lookupKey(text)) || String(text ?? '').trim();
+
+// The country a registry code, or a registry's name, belongs to, or '' when it's not on the map.
 export function countryOfRegistry(code) {
-  const k = normCode(code);
+  const k = lookupKey(code);
   return (k && BY_CODE.get(k)) || '';
 }
 

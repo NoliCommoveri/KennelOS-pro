@@ -32,7 +32,7 @@ import { isConfirmedHelperSession, getWebsitePublishOnSend } from './settings.js
 import { assertWritable } from './demoMode.js';
 import { buildSiteBundle, websiteCounts, websiteGaps, bundleChanges } from './siteExport.js';
 import { redeemLinkCode, linkStatus, stopLink, sendBundle, setSiteSettings, publishSite, websiteLinkOffered, KennelportError } from './kennelportApi.js';
-import { getWebsiteLink, setWebsiteLink, noteWebsiteAnswer, clearWebsiteLink, anyWebsiteLink } from './kennelportLinkStore.js';
+import { getWebsiteLink, setWebsiteLink, noteWebsiteAnswer, noteWebsiteFacts, clearWebsiteLink, anyWebsiteLink } from './kennelportLinkStore.js';
 import { isWebsiteAddress, originOf } from './websiteAddress.js';
 
 export { websiteLinkOffered, KennelportError, getWebsiteLink, anyWebsiteLink, isWebsiteAddress };
@@ -282,6 +282,23 @@ export async function pendingWebsiteChanges(kennel, { today = todayYMD(), since 
   const out = link.sent ? { lines: bundleChanges(link.sent, now) } : { never: true };
   if (since) Object.assign(out, { fresh: bundleChanges(since, now), now });
   return out;
+}
+
+// Ask the site for its facts again when this device's are over FACTS_EVERY_MS old: what
+// it takes (`sections`) grows with KennelPort's updates, and a compare against old facts
+// would say nothing is waiting. → true when they changed. Never throws: offline, or a
+// link stopped there, leaves what is kept (Update website says so).
+export const FACTS_EVERY_MS = 60 * 60 * 1000;
+export async function refreshWebsiteFacts(kennelId, { now = Date.now() } = {}) {
+  try {
+    const link = await getWebsiteLink(kennelId);
+    if (!link || !websiteLinkOffered()) return false;
+    if (Date.parse(link.site_checked_at || '') > now - FACTS_EVERY_MS) return false;
+    const { site } = await linkStatus(link.token);
+    return await noteWebsiteFacts(kennelId, site);
+  } catch {
+    return false;
+  }
 }
 
 // What the website would be sent now, as pendingWebsiteChanges compares it: null

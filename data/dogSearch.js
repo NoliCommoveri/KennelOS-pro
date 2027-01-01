@@ -26,6 +26,7 @@
 // A number is compared without spaces, punctuation or an "AKC" in front, and
 // nothing here changes what's stored: everything is kept as she typed it.
 import { splitTitles } from './pedigreeParse.js';
+import { registryName } from './registryCountries.js';
 
 // A registration number's key: upper-cased, an "AKC" in front dropped, and only
 // letters and digits kept — "NP165114/01", "np 165114-01", "AKC NP16511401" are
@@ -44,7 +45,8 @@ export const normReg = (r) => {
 // dog matching and Find — so they all match on the same things.
 
 const extraRegs = (d) => (Array.isArray(d?.additional_registrations) ? d.additional_registrations.filter(Boolean) : []);
-const registryKey = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+// By its name, so "KSS" and "Kinoloski Savez Republike Srbije" are one registry.
+const registryKey = (s) => registryName(s).toLowerCase().replace(/[^a-z0-9]/g, '');
 
 // Every registration number a dog holds, as typed: the main one
 // (`registration_number`) first, then its additional registrations'.
@@ -90,7 +92,10 @@ export function registrationsConflict(a, b) {
 // The same rule over two dogs' `dogRegistrations`, for a scan that builds each
 // dog's list once instead of once per pair (tidyRules.dogIdentity).
 export function registrationListsConflict(A, B) {
-  if (!A.length || !B.length || A.some((x) => B.some((y) => x.number === y.number))) return false;
+  // One number ending with the other is the same one, its club's code printed on one
+  // chart and not the other ("KSS JR 71592", "JR 71592").
+  const same = (x, y) => x === y || (Math.min(x.length, y.length) > 4 && (x.endsWith(y) || y.endsWith(x)));
+  if (!A.length || !B.length || A.some((x) => B.some((y) => same(x.number, y.number)))) return false;
   return A.some((x) => B.some((y) => !x.registry || !y.registry || x.registry === y.registry));
 }
 

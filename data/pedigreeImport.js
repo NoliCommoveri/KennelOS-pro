@@ -31,7 +31,7 @@ import { documentRepo } from './documentRepo.js';
 import { resolveKennelIdForWrite } from './kennelScope.js';
 import { normReg, nameKey, dogRegKeys, dogNameKeys, registrationsConflict, dogRegistrationNumbers } from './dogSearch.js';
 import { splitSuffixTitles, originSuggestions } from './pedigreeParse.js';
-import { homeCountry } from './registryCountries.js';
+import { homeCountry, registryName } from './registryCountries.js';
 import { todayYMD } from './dateUtils.js';
 import { normalizeTitles, titlesOf, sameTitle, isPrefixTitle } from './dogTitles.js';
 
@@ -97,9 +97,9 @@ export function planImport({ files, existing = [], edits = {}, decisions = {}, h
       nodes.push({
         fileId: f.id, path, breed: f.breed || '',
         dog: {
-          ...d, ...e, notes: [...(d.notes || [])],
+          ...d, ...e, registry: registryName(d.registry), notes: [...(d.notes || [])],
           titles: normalizeTitles('titles' in e ? e.titles : d.titles),
-          additional_registrations: d.additional_registrations || [],
+          additional_registrations: (d.additional_registrations || []).map((r) => ({ ...r, registry: registryName(r.registry) })),
           country_of_origin: 'country_of_origin' in e ? String(e.country_of_origin || '').trim() : o.country,
           imported: 'imported' in e ? !!e.imported : o.imported === 'ticked'
         },

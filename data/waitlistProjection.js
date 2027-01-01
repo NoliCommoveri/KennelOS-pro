@@ -155,7 +155,7 @@ function litterLink(litter, kennel) {
 // else. With its collar color (data/collarColor.js) when `collars` (its litter's, from
 // litterCollars) has one: `collar` and `collar_set` (false: a color picked for it, drawn
 // as a ring).
-const registryOf = (d) => orNull(String(d.registry ?? '').trim().slice(0, 30));
+const registryOf = (d) => orNull(String(d.registry ?? '').trim().slice(0, 80));
 const collarOf = (d, collars) => { const c = collars?.get(d.id); return c ? { collar: c.collar, collar_set: c.set } : {}; };
 const publicPup = (d, kennel, sales = [], collars = null) => ({ id: d.id, call_name: d.call_name || '', sex: orNull(d.sex), color: orNull(d.color_markings), registration: orNull(pupRegistrationOf(d, sales)), registry: registryOf(d), ...pupLink(d, kennel), ...collarOf(d, collars) });
 // A litter's collars: its pups still at home (collarColor.keepsCollar).

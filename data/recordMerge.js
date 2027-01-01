@@ -42,6 +42,7 @@ import { fileRepo } from './fileRepo.js';
 import { rekey } from './restoreMatch.js';
 import { findDuplicatesAsync } from './duplicateScan.js';
 import { normReg } from './dogSearch.js';
+import { registryName } from './registryCountries.js';
 
 const blank = (v) => v == null || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && !v.length);
 const same = (a, b) => (typeof a === 'string' && typeof b === 'string' ? a.trim() === b.trim() : a === b);
@@ -162,7 +163,7 @@ export function mergedChanges(kind, keep, drop, choices = {}) {
 // the other's, then either main registration with a number that isn't the one kept —
 // each once (same registry and number, `normReg`). null when nothing is added.
 function mergedRegistrations(keep, drop, changes) {
-  const key = (r) => `${String(r.registry || '').trim().toLowerCase()}|${normReg(r.registration_number)}`;
+  const key = (r) => `${registryName(r.registry).toLowerCase()}|${normReg(r.registration_number)}`;
   const mainOf = (r) => ({ registry: r.registry || '', registration_number: r.registration_number || '', registered_name: '' });
   const kept = { ...keep, ...changes };
   const seen = new Set([key(mainOf(kept))]);

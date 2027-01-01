@@ -44,7 +44,7 @@
 //    abbreviations (titles_detail).
 //  - Origin and lineage (contract C4, C7): a dog's `imported` and `import_country`
 //    as she set them (origin), and its `breed`, `sire_id`, `dam_id` and `ancestors`
-//    to four generations (lineage). Ancestors go by name and titles only, pedigree-
+//    to four generations, five with lineage_five (lineage). Ancestors go by name and titles only, pedigree-
 //    only dogs and dogs that aren't hers included: never an owner, a contact, a
 //    kennel or a date of birth. Import-descended is KennelPort's to work out from
 //    the ancestors' `imported` (sent on each with both sections). A dog's
@@ -68,13 +68,18 @@ import { methodDiscount } from './discounts.js';
 import { kennelChargeList } from './extraCharges.js';
 import { addDaysToYMD } from './dateUtils.js';
 import { DISPOSITION, ACCOUNT_TYPE, isNotHomeYet } from './vocab.js';
-import { ancestorsOf, MAX_GENERATIONS } from './pedigreeWalk.js';
+import { ancestorsOf } from './pedigreeWalk.js';
 
 export const SITE_BUNDLE_FORMAT = 1;
 
 // KennelPort's caps (bundle.js MAX). Over one, the website would refuse the whole
 // bundle, so siteExport says so first, in words.
-export const SITE_MAX = { dogs: 200, litters: 100, puppies: 30, pairings: 50, heats: 50, health: 60, extras: 100, products: 50, steps: 20, titles: 20, partner_kennels: 50, co_owner_kennels: 10, ancestors: 30 };
+export const SITE_MAX = { dogs: 200, litters: 100, puppies: 30, pairings: 50, heats: 50, health: 60, extras: 100, products: 50, steps: 20, titles: 20, partner_kennels: 50, co_owner_kennels: 10, ancestors: 62 };
+// How long a registry may be: 30, or 80 to a Worker that lists registry_names, so a club's
+// full name goes whole.
+const registryRoom = (sections) => (has(sections, 'registry_names') ? 80 : 30);
+// Generations of ancestors sent: four, or five to a Worker that lists lineage_five.
+const lineageDepth = (sections) => (has(sections, 'lineage_five') ? 5 : 4);
 
 // The website's own heat rules (KennelPort plan 5.3), not the public list's.
 export const HEAT_KEEP_DAYS = 60; // a heat no pairing uses stays this long after its date
@@ -110,7 +115,8 @@ export const DOG_KEYS = ['id', 'call_name', 'registered_name', 'sex', 'date_of_b
 // `registry` (a dog's and a puppy's, "AKC"…) goes only to a Worker whose answer
 // lists the 'registry' section: an older one refuses a field it doesn't know.
 const withRegistry = (keys, on) => (on ? [...keys, 'registry'] : keys);
-const registryOf = (d, on) => (on ? { registry: line(d.registry, 30) } : {});
+// `on`: how long a registry's name may be (registryRoom), 0 when it isn't sent.
+const registryOf = (d, on) => (on ? { registry: line(d.registry, on) } : {});
 // `disposition` (a puppy-status dog's: keeping, available, placed, health_hold,
 // undecided) goes only to a Worker whose answer lists the 'disposition' section. The
 // website doesn't show it: its owner's rule picks which puppies go on the site by it.
@@ -280,10 +286,10 @@ const titlesSent = (titles, id, detail) => (detail
   : (titles.get(id) || []).map((t) => line(t, 30)).filter(Boolean).slice(0, SITE_MAX.titles));
 
 // A dog's lineage (lineage section): its breed, parents' ids, and its ancestors to
-// four generations, nearest first, by name and titles (and registration, with that section); with the origin
+// `generations`, nearest first, by name and titles (and registration, with that section); with the origin
 // section each ancestor also says whether it was imported.
-function lineageOf(dog, { dogsById, titles, titlesDetail, origin, originCountry, regNumbers }) {
-  const ancestors = ancestorsOf(dog, dogsById, { generations: MAX_GENERATIONS }).slice(0, SITE_MAX.ancestors).map(({ dog: a, path }) => assertOnlyKeys({
+function lineageOf(dog, { dogsById, titles, titlesDetail, origin, originCountry, regNumbers, generations }) {
+  const ancestors = ancestorsOf(dog, dogsById, { generations }).slice(0, SITE_MAX.ancestors).map(({ dog: a, path }) => assertOnlyKeys({
     id: a.id,
     path,
     call_name: line(a.call_name, 40),
@@ -291,7 +297,7 @@ function lineageOf(dog, { dogsById, titles, titlesDetail, origin, originCountry,
     titles: titlesSent(titles, a.id, titlesDetail),
     ...(origin ? originOf(a) : {}),
     ...(originCountry ? originCountryOf(a) : {}),
-    ...(regNumbers ? { registry: line(a.registry, 30), registration_number: line(a.registration_number, 40) } : {})
+    ...(regNumbers ? { registry: line(a.registry, regNumbers), registration_number: line(a.registration_number, 40) } : {})
   }, [...ANCESTOR_KEYS, ...(regNumbers ? ANCESTOR_REGISTRATION_KEYS : []), ...(origin ? ORIGIN_KEYS : []), ...(originCountry ? ORIGIN_COUNTRY_KEYS : [])], 'ancestor'));
   return { breed: line(dog.breed, 60), sire_id: dog.sire_id || null, dam_id: dog.dam_id || null, ancestors };
 }
@@ -855,14 +861,14 @@ export function buildSiteBundle({ kennel, dogs = [], litters = [], pairings = []
   const titles = titlesDetail ? titleDetailsByDog(events, dogs) : titlesByDog(events, dogs);
   const tests = completedTestsByDog(events);
   const config = waitlistConfig(kennel);
-  const registry = has(sections, 'registry');
+  const registry = has(sections, 'registry') ? registryRoom(sections) : 0;
   const heatOf = Array.isArray(sections) && sections.includes('heat_id') ? heatUse(kennel, { dogs, events, pairings, today }).heatOf : null;
   const ctx = { dogsById, pairingsById, dogs, prices, registry, heatOf, litterStatus: has(sections, 'litter_status'), rawDisposition: has(sections, 'pup_disposition'), kennel, coverFees: has(sections, 'cost_cover') };
   const kennelsById = new Map(kennels.map((k) => [k.id, k]));
   const kennelMaps = { contactsById: new Map(contacts.map((c) => [c.id, c])), kennelsById };
   const coOwned = has(sections, 'partner_kennels') ? kennelMaps : null;
   const entry = (d, outside = null) => dogEntry(d, titles, tests, registry, coOwned, has(sections, 'disposition'), has(sections, 'health_detail'), titlesDetail,
-    has(sections, 'lineage') ? { dogsById } : null, has(sections, 'origin'), has(sections, 'origin_country'), outside, has(sections, 'not_home'), has(sections, 'registration_numbers'));
+    has(sections, 'lineage') ? { dogsById, generations: lineageDepth(sections) } : null, has(sections, 'origin'), has(sections, 'origin_country'), outside, has(sections, 'not_home'), has(sections, 'registration_numbers') && registryRoom(sections));
   const outsideDogs = has(sections, 'outside_dogs') ? websiteOutsideDogs(kennel, { dogs, litters, pairings }) : [];
 
   const shown = {
