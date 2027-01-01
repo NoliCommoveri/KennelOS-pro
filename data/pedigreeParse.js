@@ -183,7 +183,7 @@ const GEN_LABEL = /^(dog|parents?|grand-?parents|great-?|gr-?|gr-gr-?|gr-gr-gr-?
 const isGenLabel = (t) => GEN_LABEL.test(t.replace(/[^A-Za-z-]/g, '')) || /^(sire|dam)$/i.test(t.trim());
 // A Certified Pedigree prints breed, sex and color as one line under the dog's
 // name: "BOSTON TERRIER FEMALE BRDL & WH".
-const BREED_SEX = /^([A-Za-z][A-Za-z' -]*?)\s+(MALE|FEMALE|DOG|BITCH)\b\s*(.*)$/i;
+const BREED_SEX = /^([A-Za-z][A-Za-z' -]*?)\s+(MALE|FEMALE|DOG|BITCH)\b[\s,;]*(.*)$/i;
 const breedSexLine = (t) => { const m = t.trim().match(BREED_SEX); return m && (!m[3] || isColorOnly(m[3])) ? m : null; };
 
 export function isAkcReg(text) { const m = text.match(AKC_REG); return (!!m && /\d/.test(m[2])) || AKC_RUN.test(text); }
