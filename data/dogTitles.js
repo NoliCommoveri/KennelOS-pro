@@ -9,7 +9,7 @@
 //   - `name`: titles still on the front of `registered_name` ("GCH A-K Bella", D5a)
 // Every reader (dog page, website feed, waitlist cards, ancestors, the show
 // engine, the nudge) goes through titlesOf.
-import { splitTitles, TITLE_PREFIXES, TITLE_SUFFIXES } from './pedigreeParse.js';
+import { splitTitles, titleTokens, isChampionTitle, TITLE_PREFIXES, TITLE_SUFFIXES } from './pedigreeParse.js';
 
 export const MAX_ABBR = 30;
 export const MAX_ORGANIZATION = 60;
@@ -32,8 +32,9 @@ export function sameTitle(a, b) {
   return !oa || !ob || oa === ob;
 }
 
-// Goes in front of the name (D3): on the prefix list, a repeat number allowed.
-export const isPrefixTitle = (abbr) => TITLE_PREFIXES.has(abbrKey(abbr)) || TITLE_PREFIXES.has(baseKey(abbr));
+// Goes in front of the name (D3): on the prefix list, a repeat number allowed, or a
+// championship with its country or kind ("RO CH", "INT CH").
+export const isPrefixTitle = (abbr) => TITLE_PREFIXES.has(abbrKey(abbr)) || TITLE_PREFIXES.has(baseKey(abbr)) || isChampionTitle(abbr);
 
 const earlier = (a, b) => (!a ? b : !b ? a : a < b ? a : b);
 
@@ -125,9 +126,11 @@ export function feedOrder(titles) {
 
 // Whether `list` (titlesOf output, or any [{ abbr }]) holds `abbr`; a repeat
 // number counts (GCH2 holds GCH). For the show engine and the nudge only.
+// An American championship written "AM CH" is a CH; another country's isn't.
+const heldKey = (abbr) => baseKey(abbr).replace(/^(AM|AMER|US|USA)(?=G?CH)/, '');
 export function holdsTitle(list, abbr) {
-  const k = baseKey(abbr);
-  return !!k && (list || []).some((t) => baseKey(typeof t === 'string' ? t : t?.abbr) === k);
+  const k = heldKey(abbr);
+  return !!k && (list || []).some((t) => heldKey(typeof t === 'string' ? t : t?.abbr) === k);
 }
 
 // The titles on the front of a registered name, and the name without them (D5).
@@ -176,9 +179,10 @@ export function titleSuggestions() {
 }
 
 // What she typed in the "add a title" box, split into titles: spaces or commas
-// between them ("GCH CH", "CGC, TKN"). Order kept, blanks dropped.
+// between them ("GCH CH", "CGC, TKN"), a country kept with its CH ("RO CH"). Order
+// kept, blanks dropped.
 export function splitTitleInput(text) {
-  return String(text ?? '').split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean);
+  return String(text ?? '').split(/[,;]+/).flatMap(titleTokens);
 }
 
 // The Dog form's chips (§8 phase 3) from the draft and the dog's events:

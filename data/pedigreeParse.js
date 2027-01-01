@@ -18,7 +18,7 @@
 // Its one import is registryCountries.js (pure, import-free too): which country a
 // registry code belongs to, for reading every registry on the map and for the
 // country-of-origin and Imported suggestions (Dog Titles Field Plan D7, D8).
-import { REGISTRY_COUNTRIES, normCode, countryOfRegistry, countryName } from './registryCountries.js';
+import { REGISTRY_COUNTRIES, ISO3_COUNTRIES, normCode, countryOfRegistry, countryName } from './registryCountries.js';
 
 // ---------------------------------------------------------------------------
 // 1. Words → segments
@@ -127,12 +127,20 @@ export const TITLE_PREFIXES = Object.freeze(new Set([
   'GDSC', 'GAFC', 'GFC', 'HC', 'NAC', 'NAFC', 'NAGDC', 'NFC', 'NGDC', 'NOC', 'PNAC', 'POC', 'RACH', 'RAFC',
   'RFC', 'RGDSC', 'RNC', 'RWAFC', 'RWFC', 'VCCH', 'WNC',
   // AKC's alphabetical list, beyond the main one
-  'CJN', 'CRCG', 'CWGN', 'FCB', 'FCGD', 'FCLP', 'NBC', 'NLPC', 'NSPC', 'NWGDC'
+  'CJN', 'CRCG', 'CWGN', 'FCB', 'FCGD', 'FCLP', 'NBC', 'NLPC', 'NSPC', 'NWGDC',
+  // FCI's international titles (C.I.B., C.I.E., C.I.B.T., their junior and veteran
+  // ones), a junior champion and Canada's Grand Champion Excellent
+  'CIB', 'CIE', 'CIBT', 'CIBJ', 'CIBV', 'CIEJ', 'CIEV', 'JCH', 'INTCH', 'SHCH', 'GCHEX'
 ]));
+// Read only in capitals or with dots, so a name's "Cie" is never a title.
+const CAPS_ONLY = new Set(['CIB', 'CIE', 'CIBT', 'CIBJ', 'CIBV', 'CIEJ', 'CIEV', 'JCH', 'INTCH', 'SHCH']);
 const TITLES = TITLE_PREFIXES;
 // A prefix token as looked up: upper case, a trailing dot gone, and a repeat
 // number allowed on the end (GCHP2, MACH3).
 const prefixToken = (tok) => {
+  // "C.I.B.-J" is CIBJ.
+  const bare = tok.replace(/[.-]/g, '');
+  if (CAPS_ONLY.has(bare.toUpperCase())) return bare === bare.toUpperCase() ? bare : '';
   const t = tok.replace(/\.$/, '').toUpperCase();
   const m = t.match(/^([A-Z]+)\d{1,2}$/);
   return TITLES.has(t) || (m && TITLES.has(m[1])) ? t : '';
@@ -226,7 +234,11 @@ function regCodeAt(t) {
 
 // A line that starts with another registry on the map ("KC AV01234501") is that
 // registry's, even when its number looks like an unslashed AKC one.
-const leadsWithOtherReg = (t) => isOtherReg(t) && regCodeAt(t.trim()).mapped && normCode(regCodeAt(t.trim()).code) !== 'AKC';
+// So is one under a code the map leaves out, when the line is just the code and the
+// number ("KCR AM00837701").
+const UNMAPPED_RUN = /^(?!AKC\b|REG\b|NO\b)[A-Z]{2,5}\.?\s+[A-Z]{2}\d{8}$/;
+const leadsWithOtherReg = (t) => isOtherReg(t) && (UNMAPPED_RUN.test(t.trim())
+  || (regCodeAt(t.trim()).mapped && normCode(regCodeAt(t.trim()).code) !== 'AKC'));
 
 // A foreign or non-AKC registration: a registry code (any on the map, D7, or 2–5
 // capitals), then something with a digit, and no ordinary lowercase words
@@ -340,11 +352,112 @@ function parseRunOn(text) {
 
 // "CH Crazy Crys Key To Smitten's Heart" → { name, titles: ['CH'] };
 // "GCHP2 CH Bella" → { name: 'Bella', titles: ['GCHP2', 'CH'] }.
-export function splitTitles(name) {
-  const tokens = name.trim().split(/\s+/);
+// A championship printed with its country or kind is one title: "RO CH Rex" → 'RO CH',
+// "Am. Can. CH Rex" → 'AM CH', 'CAN CH'.
+// chart: also read the country printed after it ("CH PL Rex" → 'CH PL'), only in
+// capitals in front of a name that isn't all capitals. Left to charts, since a dog
+// already in the app may be "CH PL Rex" for a kennel's initials.
+export function splitTitles(name, { chart = false } = {}) {
+  // "Ch.PL Rex" is "Ch. PL Rex".
+  let tokens = (chart ? name.replace(/^(G?CH)\.(?=[A-Z]{2,3}\s)/i, '$1. ') : name).trim().split(/\s+/);
   const titles = [];
-  while (tokens.length > 1 && prefixToken(tokens[0])) titles.push(prefixToken(tokens.shift()));
+  while (tokens.length > 1) {
+    const champ = championAt(tokens);
+    if (champ && champ.rest.length) { titles.push(...champ.titles); tokens = champ.rest; continue; }
+    let t = prefixToken(tokens[0]);
+    if (!t) break;
+    tokens.shift();
+    if (chart && CHAMPION.test(t) && tokens.length > 1 && COUNTRY_CODES.has(tokens[0])
+      && !AFTER_SKIP.has(tokens[0]) && /[a-z]/.test(tokens.slice(1).join(' '))) t += ` ${tokens.shift()}`;
+    titles.push(t);
+  }
   return { name: tokens.join(' '), titles };
+}
+
+const CHAMPION = /^(CH|GCH[BSGP]?\d*|GCHEX|GRCH|UCH|JCH)$/;
+// The country codes charts print with a championship: ISO alpha-3, alpha-2 and the
+// short forms in common use.
+const COUNTRY_CODES = new Set([...Object.keys(ISO3_COUNTRIES),
+  ...('AM AMER CA US GB UK ENG IE IR IRL SCO SCOT WAL AU NZ ZA RSA SA DE GER AT BE BG BY CY CZ DK EE ES FI FR GR HR HU IL IS IT JP '
+    + 'KR LT LU LV MD ME MK MT MX NL HOL NO PL PT RO ROM RS RU SE SI SK SLO SM TR UA UKR BIH BR AR CL CO CH').split(' ')
+    .filter((c) => c !== 'CH')]);
+const AFTER_SKIP = new Set(['AM', 'AMER', 'US', 'USA']);
+// What else can sit in front of CH: a show, junior, grand, supreme, multi,
+// international, Nordic, Baltic, Balkan or veteran champion.
+const KINDS = new Set(['SH', 'JR', 'JUN', 'JUNIOR', 'GR', 'GRAND', 'SUP', 'SUPREME', 'MULTI', 'INT', 'INTER', 'NORD',
+  'NORDIC', 'BALT', 'BALTIC', 'BALKAN', 'VET']);
+
+// A championship with a country or kind in front, at the start of `tokens`.
+// → { titles, rest } | null. Several countries share one CH ("AM/CAN CH").
+function championAt(tokens) {
+  const countries = [];
+  const kinds = [];
+  for (let i = 0; i < Math.min(tokens.length, 7); i++) {
+    // "Int.Ch." and "AM/CAN" are several words in one token; "C.I.B." isn't.
+    const parts = tokens[i].split(/[./&-]+/).filter(Boolean);
+    if (!parts.length) continue; // a lone "&"
+    for (const [j, part] of parts.entries()) {
+      const p = part.toUpperCase();
+      if (CHAMPION.test(p)) {
+        if (!countries.length && !kinds.length) return null;
+        // "Ch.PL": the country after it is splitTitles' to read.
+        if (j < parts.length - 1) return null;
+        const word = [...kinds, p].join(' ');
+        return { titles: countries.length ? countries.map((c) => `${c} ${word}`) : [word], rest: tokens.slice(i + 1) };
+      }
+      if (KINDS.has(p)) kinds.push(p);
+      else if (COUNTRY_CODES.has(p)) countries.push(p);
+      else return null;
+    }
+  }
+  return null;
+}
+
+// Titles as she types them, several at once: "RO CH CGC" → ['RO CH', 'CGC'].
+export function titleTokens(text) {
+  let tokens = String(text ?? '').trim().split(/\s+/).filter(Boolean);
+  const out = [];
+  while (tokens.length) {
+    const champ = championAt(tokens);
+    if (champ) { out.push(...champ.titles); tokens = champ.rest; } else out.push(tokens.shift());
+  }
+  return out;
+}
+
+// Whether a title is a championship with its country or kind ("RO CH", "CH PL").
+export function isChampionTitle(abbr) {
+  const tokens = String(abbr ?? '').trim().split(/\s+/);
+  if (tokens.length < 2) return false;
+  const champ = championAt(tokens);
+  return champ ? !champ.rest.length
+    : tokens.length === 2 && CHAMPION.test(tokens[0].toUpperCase()) && COUNTRY_CODES.has(tokens[1].toUpperCase());
+}
+
+// The titles on the end of a chart's name: "Bella Of Oz CGC TKN" → { name: 'Bella Of
+// Oz', titles: ['CGC', 'TKN'] }. Only known suffix titles, as printed (UDX2 too),
+// after a name in ordinary case. In an all-capitals name any short word could be one
+// ("COME SEE ME"), so there it takes two or more that aren't words.
+const SUFFIX_WORDS = new Set(['SEE', 'SEA', 'SIN', 'SINE', 'HI', 'GO', 'ME', 'OF', 'OM', 'PAD', 'PAX', 'RE', 'RA', 'RI', 'CA', 'NA', 'AX']);
+const EXACT_SUFFIXES = new Set(TITLE_SUFFIXES);
+export function splitSuffixTitles(name) {
+  const tokens = name.trim().split(/\s+/);
+  const clean = (t) => t.replace(/,$/, '');
+  const known = (t) => EXACT_SUFFIXES.has(t) || (/[A-Z]\d{1,2}$/.test(t) && EXACT_SUFFIXES.has(t.replace(/\d+$/, '')));
+  let at = tokens.length;
+  while (at > 1 && known(clean(tokens[at - 1]))) at--;
+  if (at < tokens.length && !/[a-z]/.test(tokens.slice(0, at).join(' '))) {
+    while (at < tokens.length && tokens.slice(at).some((t) => SUFFIX_WORDS.has(clean(t)))) at++;
+    if (tokens.length - at < 2) at = tokens.length;
+  }
+  if (at === tokens.length) return { name: tokens.join(' '), titles: [] };
+  return { name: clean(tokens.slice(0, at).join(' ')), titles: tokens.slice(at).map(clean) };
+}
+
+// A chart's printed name → { name, titles }: the titles in front, then those after.
+export function splitChartName(printed) {
+  const front = splitTitles(printed, { chart: true });
+  const back = splitSuffixTitles(front.name);
+  return { name: back.name, titles: [...front.titles, ...back.titles] };
 }
 
 // ---------------------------------------------------------------------------
@@ -411,6 +524,55 @@ function colorFollowsReg(lines, i) {
     else if (reg && isColorOnly(lines[k].text)) return true;
   }
   return false;
+}
+
+// A championship of another country isn't AKC's, even on an AKC Certified Pedigree.
+const chartOrg = (abbr, header) => (header.certified && !isChampionTitle(abbr) ? 'AKC' : '');
+
+// One box → a dog. e: { name, details: [line], titles? }. Shared with the reader of
+// AKC's pedigree page (data/akcPedigreePage.js).
+export function chartDog(e, path, header) {
+  // A Certified Pedigree's "Sire" / "Dam" label can read as part of the name beside it.
+  // The label is printed in that case and the name in capitals, so only that is a
+  // label: "DAM PRESTIGE TINA" is a name.
+  const raw = e.name.replace(/\s+/g, ' ').replace(/[|_]+/g, '').trim();
+  const { name, titles } = splitChartName(path.length === 1 ? raw.replace(/^(Sire|Dam)[\s:]+(?=[^a-z]*$)/, '') : raw);
+  const det = parseDetails(e.details);
+  // Titles go to the dog's Titles (Dog Titles Field Plan §8 phase 4), not notes.
+  // On an AKC Certified Pedigree they're AKC's; on any other chart the
+  // organization is left blank.
+  return {
+    path, registered_name: name, registration_number: det.registration_number, registry: det.registry,
+    additional_registrations: det.additional_registrations,
+    titles: [...titles, ...(e.titles || [])].map((abbr) => ({ abbr, organization: chartOrg(abbr, header), earned_on: '' })),
+    // The bracketed country an AKC chart prints on a dog born abroad ("(SRB)").
+    origin_printed: det.country,
+    color_markings: det.color_markings, notes: [...det.notes], sex: path ? (path.endsWith('s') ? 'male' : 'female') : ''
+  };
+}
+
+// What the chart's heading says about its own dog, over what its box says.
+export function fillSubject(subject, header) {
+  if (header.name) {
+    const h = splitChartName(header.name);
+    subject.registered_name = h.name;
+    for (const abbr of h.titles) {
+      if (!subject.titles.some((t) => t.abbr === abbr)) subject.titles.push({ abbr, organization: chartOrg(abbr, header), earned_on: '' });
+    }
+  }
+  if (header.registration_number) {
+    // The header's AKC number is the dog's; a different one read from its box stays as a second.
+    if (subject.registration_number && subject.registry !== 'AKC') {
+      subject.additional_registrations.unshift({ registry: subject.registry, registration_number: subject.registration_number, registered_name: '' });
+    }
+    subject.registration_number = header.registration_number;
+    subject.registry = 'AKC';
+  }
+  if (!subject.color_markings && header.color_markings) subject.color_markings = header.color_markings;
+  subject.sex = header.sex || 'unknown';
+  subject.date_of_birth = header.date_of_birth;
+  if (header.microchip_id) subject.microchip_id = header.microchip_id;
+  if (header.breeder) subject.notes.push(`Breeder: ${header.breeder}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -508,25 +670,7 @@ export function parsePedigree(segs, page) {
   });
 
   const dogs = new Map();
-  const toDog = (e, path) => {
-    // A Certified Pedigree's "Sire" / "Dam" label can read as part of the name beside it.
-    // The label is printed in that case and the name in capitals, so only that is a
-    // label: "DAM PRESTIGE TINA" is a name.
-    const raw = e.name.replace(/\s+/g, ' ').replace(/[|_]+/g, '').trim();
-    const { name, titles } = splitTitles(path.length === 1 ? raw.replace(/^(Sire|Dam)[\s:]+(?=[^a-z]*$)/, '') : raw);
-    const det = parseDetails(e.details);
-    // Titles go to the dog's Titles (Dog Titles Field Plan §8 phase 4), not notes.
-    // On an AKC Certified Pedigree they're AKC's; on any other chart the
-    // organization is left blank.
-    return {
-      path, registered_name: name, registration_number: det.registration_number, registry: det.registry,
-      additional_registrations: det.additional_registrations,
-      titles: [...titles, ...(e.titles || [])].map((abbr) => ({ abbr, organization: header.certified ? 'AKC' : '', earned_on: '' })),
-      // The bracketed country an AKC chart prints on a dog born abroad ("(SRB)").
-      origin_printed: det.country,
-      color_markings: det.color_markings, notes: [...det.notes], sex: path ? (path.endsWith('s') ? 'male' : 'female') : '', cy: e.cy
-    };
-  };
+  const toDog = (e, path) => ({ ...chartDog(e, path, header), cy: e.cy });
 
   // A leading column with a number but no name (the dog's name went unread) isn't a
   // generation; its lines are the dog's details when the dog comes from the header.
@@ -556,26 +700,7 @@ export function parsePedigree(segs, page) {
     root = gens[0][0];
   }
   const subject = toDog(root, '');
-  if (header.name) {
-    const h = splitTitles(header.name);
-    subject.registered_name = h.name;
-    for (const abbr of h.titles) {
-      if (!subject.titles.some((t) => t.abbr === abbr)) subject.titles.push({ abbr, organization: header.certified ? 'AKC' : '', earned_on: '' });
-    }
-  }
-  if (header.registration_number) {
-    // The header's AKC number is the dog's; a different one read from its box stays as a second.
-    if (subject.registration_number && subject.registry !== 'AKC') {
-      subject.additional_registrations.unshift({ registry: subject.registry, registration_number: subject.registration_number, registered_name: '' });
-    }
-    subject.registration_number = header.registration_number;
-    subject.registry = 'AKC';
-  }
-  if (!subject.color_markings && header.color_markings) subject.color_markings = header.color_markings;
-  subject.sex = header.sex || 'unknown';
-  subject.date_of_birth = header.date_of_birth;
-  if (header.microchip_id) subject.microchip_id = header.microchip_id;
-  if (header.breeder) subject.notes.push(`Breeder: ${header.breeder}`);
+  fillSubject(subject, header);
   dogs.set('', subject);
   if (!subject.registered_name) warnings.push('The dog’s own name could not be read; type it in on the review screen.');
 

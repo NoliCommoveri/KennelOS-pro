@@ -27,9 +27,9 @@ import { contactRepo } from './contactRepo.js';
 import { documentRepo } from './documentRepo.js';
 import { resolveKennelIdForWrite } from './kennelScope.js';
 import { normReg, nameKey, dogRegKeys, dogNameKeys, registrationsConflict, dogRegistrationNumbers } from './dogSearch.js';
-import { originSuggestions } from './pedigreeParse.js';
+import { splitSuffixTitles, originSuggestions } from './pedigreeParse.js';
 import { homeCountry } from './registryCountries.js';
-import { normalizeTitles, titlesOf, sameTitle } from './dogTitles.js';
+import { normalizeTitles, titlesOf, sameTitle, isPrefixTitle } from './dogTitles.js';
 
 // normReg (a registration number's key) lives in dogSearch.js; kept exported here
 // for the importers that read it from this module.
@@ -78,8 +78,8 @@ const OFFER_RANK = { ticked: 2, offer: 1 };
 //          titles?, country_of_origin?, imported? } }
 // decisions: { candKey: 'new' | 'existing:<dogId>' | 'same:<candKey>' | ... ,
 //              'sire:<candKey>': <candKey>, 'dam:<candKey>': <candKey>,
-//              'fill:titles|country|imported:<candKey>': true (an existing dog's
-//              offered fill-ins, each unticked until she ticks it) }
+//              'fill:titles|country|imported|reg|name:<candKey>': true | false (an existing dog's
+//              fill-ins: unticked on a dog of her own, ticked on a pedigree-only one) }
 // home: her home country (registryCountries.homeCountry of `existing` when not given).
 export function planImport({ files, existing = [], edits = {}, decisions = {}, home = homeCountry(existing) }) {
   // 1. Every box in every chart, with the review screen's edits applied, and what
@@ -209,6 +209,45 @@ export function planImport({ files, existing = [], edits = {}, decisions = {}, h
     candsByName.get(nm).push(c);
   }
 
+  // Every name key a box can be known by. The chart's titles after the name are off
+  // it, but a dog in the app may still be saved with them ("Bella Of Oz CGC"), or with
+  // the country of a "CH PL" left on the front ("PL Bella").
+  const keysOf = (c) => {
+    const nm = nameKey(c.fields.registered_name);
+    if (!nm) return [];
+    const after = c.titles.filter((t) => !isPrefixTitle(t.abbr)).map((t) => t.abbr).join(' ');
+    return [nm, ...(after ? [nameKey(`${c.fields.registered_name} ${after}`)] : []),
+      ...countriesAfter(c.titles).map((cc) => nameKey(`${cc} ${c.fields.registered_name}`))];
+  };
+  const sharesName = (c, d) => { const held = dogNameKeys(d); return keysOf(c).some((k) => held.includes(k)); };
+  // A dog an earlier import saved under a misread number: "KCR AM00837701" went in as
+  // AKC AM008377/01. The same name and digits, and it's that dog.
+  const misreadOf = (c) => {
+    const m = String(c.fields.registration_number || '').match(/^([A-Z]{2,5})\.?\s+([A-Z]{2}\d{8})$/);
+    const d = m && m[1] !== 'AKC' && byReg.get(m[2]);
+    return d && normReg(d.registration_number) === m[2] && /^akc$/i.test(String(d.registry || '').trim()) && sharesName(c, d) ? d : null;
+  };
+  // Matched without asking: by number (a dual-registered dog's second counts as well
+  // as its first), else a parent with the name recorded in that very spot, under a dog
+  // that matched, whose number doesn't say otherwise. So a pedigree imported again finds
+  // its dogs without numbers too.
+  const sure = new Map();
+  for (const c of cands.values()) {
+    const d = (c.reg ? byReg.get(c.reg) : null)
+      || c.extraRegs.map((r) => byReg.get(normReg(r.registration_number))).find(Boolean) || misreadOf(c);
+    if (d) sure.set(c.key, d);
+  }
+  const dogById = new Map(existing.map((d) => [d.id, d]));
+  for (const n of [...nodes].sort((a, b) => a.path.length - b.path.length)) {
+    const c = cands.get(candOf.get(srcId(n.fileId, n.path)));
+    if (!n.path || sure.has(c.key) || decisions[c.key]) continue;
+    const childKey = candOf.get(srcId(n.fileId, n.path.slice(0, -1)));
+    const picked = String(decisions[childKey] || '');
+    const child = sure.get(childKey) || (picked.startsWith('existing:') ? dogById.get(picked.slice(9)) : null);
+    const d = child && dogById.get(child[n.path.endsWith('s') ? 'sire_id' : 'dam_id']);
+    if (d && sharesName(c, d) && !(c.reg && registrationsConflict({ registry: c.fields.registry, registration_number: c.fields.registration_number }, d))) sure.set(c.key, d);
+  }
+
   const rows = [];
   for (const c of cands.values()) {
     const name = c.fields.registered_name || '';
@@ -231,17 +270,16 @@ export function planImport({ files, existing = [], edits = {}, decisions = {}, h
     if (c.sexes.size > 1) row.issues.push('Appears as a sire in one place and a dam in another.');
     if (!name) row.issues.push('No name was read.');
 
-    // A second number (a dual-registered dog) matches as well as its first.
-    const regMatch = (c.reg ? byReg.get(c.reg) : null)
-      || c.extraRegs.map((r) => byReg.get(normReg(r.registration_number))).find(Boolean) || null;
-    if (regMatch) {
+    const match = sure.get(c.key);
+    if (match) {
       row.action = 'existing';
-      row.existingId = regMatch.id;
+      row.existingId = match.id;
+      row.misread = misreadOf(c) === match;
     } else {
       // Every dog in the app with this registered name is offered — one whose
       // number differs too, since a number typed or read differently is far more
       // likely than two dogs with one registered name. Never silently a new dog.
-      const sameName = byName.get(nm) || [];
+      const sameName = [...new Set(keysOf(c).flatMap((k) => byName.get(k) || []))];
       for (const d of sameName) {
         if (c.reg && registrationsConflict({ registry: c.fields.registry, registration_number: c.fields.registration_number }, d)) row.issues.push(`Same registered name as your ${dogName(d)}, but the registration numbers differ (this chart: ${c.fields.registration_number}; yours: ${dogRegistrationNumbers(d).join(', ')}).`);
       }
@@ -263,24 +301,33 @@ export function planImport({ files, existing = [], edits = {}, decisions = {}, h
 
   // 5a. A row matched to a dog she has only offers what that dog lacks: chart
   //     titles it doesn't hold, a country when it has none, Imported when it isn't
-  //     marked. Each starts unticked and never overwrites what she set.
+  //     marked. None overwrites what she set. Each starts unticked on a dog of her own;
+  //     on a pedigree-only one, which an import made, they start ticked, so importing a
+  //     pedigree again fills in what an earlier one couldn't read. Two more there put
+  //     right what an earlier import got wrong: a misread number (`reg`), and titles left
+  //     in the registered name (`name`).
   const existingById0 = new Map(existing.map((d) => [d.id, d]));
   for (const r of rows) {
     if (r.action !== 'existing') continue;
     const ex = existingById0.get(r.existingId);
     if (!ex) continue;
-    const held = titlesOf(ex);
+    const held = [...titlesOf(ex), ...splitSuffixTitles(ex.registered_name || '').titles.map((abbr) => ({ abbr }))];
     const titles = r.titles.filter((t) => !held.some((h) => sameTitle(h, t)));
     const hasCountry = !!countryOf(ex);
     const country = hasCountry ? '' : (r.country_of_origin || (r.importOffer ? r.importCountry : ''));
     const imported = !ex.imported && !!r.importOffer;
-    if (!titles.length && !country && !imported) continue;
+    const auto = !!ex.pedigree_only;
+    const on = (kind, byDefault = auto) => decisions[`fill:${kind}:${r.key}`] ?? byDefault;
+    const reg = r.misread ? { registry: r.registry, registration_number: r.registration_number, was: ex.registration_number } : null;
+    const name = auto ? cleanName(ex, r) : null;
+    if (!titles.length && !country && !imported && !reg && !name) continue;
     r.fill = {
+      reg, name, regOn: !!reg && on('reg') === true, nameOn: !!name && on('name') === true,
       titles, country, imported,
       importCountry: imported ? (countryOf(ex) || r.country_of_origin || r.importCountry) : '',
-      titlesOn: !!titles.length && decisions[`fill:titles:${r.key}`] === true,
-      countryOn: !!country && decisions[`fill:country:${r.key}`] === true,
-      importedOn: imported && decisions[`fill:imported:${r.key}`] === true
+      titlesOn: !!titles.length && on('titles') === true,
+      countryOn: !!country && on('country') === true,
+      importedOn: imported && on('imported', auto && r.importOffer === 'ticked') === true
     };
   }
 
@@ -318,6 +365,23 @@ export function planImport({ files, existing = [], edits = {}, decisions = {}, h
     },
     ready: blocking.length === 0 && missingBreed.length === 0
   };
+}
+
+// The countries printed after a championship: [{ abbr: 'CH PL' }] → ['PL'].
+const countriesAfter = (titles) => (titles || []).map((t) => String(t.abbr).match(/^G?CH ([A-Z]{2,5})$/)?.[1]).filter(Boolean);
+
+// A registered name an earlier import saved with its titles still in it, and the name
+// without them: "Oak Bella CGC" → 'Oak Bella', "PL Oak Rex" (from "CH PL Oak Rex") →
+// 'Oak Rex'. Only when what's left is the chart's own name. → { registered_name, titles,
+// drop } | null; `titles` move to its Titles, `drop` is the bare CH the country belongs to.
+function cleanName(ex, r) {
+  const held = String(ex.registered_name || '').trim();
+  const key = nameKey(r.name);
+  if (!held || !key) return null;
+  const back = splitSuffixTitles(held);
+  if (back.titles.length && nameKey(back.name) === key) return { registered_name: back.name, titles: back.titles, drop: '' };
+  const cc = countriesAfter(r.titles).find((c) => held.startsWith(`${c} `) && nameKey(held.slice(c.length)) === key);
+  return cc ? { registered_name: held.slice(cc.length).trim(), titles: [], drop: r.titles.find((t) => t.abbr.endsWith(` ${cc}`)).abbr.split(' ')[0] } : null;
 }
 
 // A new dog's country and Imported (D8): the country she kept; ticked Imported
@@ -372,9 +436,14 @@ export async function commitImport(plan, { storeFiles = [], breeders = [] } = {}
         for (const [f, v] of Object.entries(fill)) if (v && !ex[f]) changes[f] = v;
         const extra = (r.additional_registrations || []).filter((a) => !dogRegKeys(ex).includes(normReg(a.registration_number)));
         if (extra.length && !(ex.additional_registrations || []).length) changes.additional_registrations = extra;
-        // What she ticked of the offered fill-ins (titles, country, Imported).
+        // The ticked fill-ins (titles, country, Imported, a misread number, a name with titles in it).
         const o = r.fill;
-        if (o?.titlesOn) changes.titles = normalizeTitles([...(ex.titles || []), ...o.titles]);
+        if (o?.regOn) { changes.registry = o.reg.registry; changes.registration_number = o.reg.registration_number; }
+        if (o?.titlesOn || o?.nameOn) {
+          const had = (ex.titles || []).filter((t) => !(o.nameOn && o.titlesOn && o.name.drop && t.abbr === o.name.drop && !t.organization && !t.earned_on));
+          changes.titles = normalizeTitles([...had, ...(o.nameOn ? o.name.titles : []), ...(o.titlesOn ? o.titles : [])]);
+        }
+        if (o?.nameOn) changes.registered_name = o.name.registered_name;
         if (o?.countryOn && !countryOf(ex)) changes.country_of_origin = o.country;
         if (o?.importedOn && !ex.imported) {
           const country = countryOf(ex) || changes.country_of_origin || o.importCountry || '';

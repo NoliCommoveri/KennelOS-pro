@@ -3,6 +3,7 @@
 // Build Brief B1 rules — hard blocks come from dogRepo (required fields, dates,
 // cycles), soft/interactive ones (sex mismatch warn, the deceased confirmations)
 // live here because they need the user.
+import { registryLabel } from '../data/registryCountries.js';
 import { showDeleteBlockers } from '../assets/deleteBlockers.js';
 import { dogRepo, ReferenceBlockedError, dogName as nameOf } from '../data/dogRepo.js';
 import { CapExceededError } from '../data/repoBase.js';
@@ -303,9 +304,9 @@ function renderView() {
       ${row('Date of death', d.date_of_death ? esc(fmtDate(d.date_of_death)) : '')}
       ${row('Color / markings', esc(d.color_markings))}
       ${row('Collar', isCollar(d.collar_color) ? `${collarDotHtml({ collar: d.collar_color, set: true })} ${esc(collarLabel(d.collar_color))}` : '')}
-      ${row('Registry', esc(d.registry))}
+      ${row('Registry', esc(registryLabel(d.registry, countryOfOrigin(d))))}
       ${row('Registration #', esc(d.registration_number))}
-      ${row('Other registrations', otherRegistrationsHtml(d.additional_registrations))}
+      ${row('Other registrations', otherRegistrationsHtml(d.additional_registrations, countryOfOrigin(d)))}
       ${row('Imported', d.imported ? 'Yes' : '')}
       ${row('Country of origin', esc(countryOfOrigin(d)))}
       ${row('Microchip', esc(d.microchip_id))}
@@ -334,10 +335,10 @@ function countryOfOrigin(d) {
 }
 
 // A dog's additional registrations, one per line: "UKC · P123-456 · Registered as …".
-function otherRegistrationsHtml(list) {
+function otherRegistrationsHtml(list, origin) {
   return (list || [])
     .filter((r) => r && (r.registry || r.registration_number))
-    .map((r) => [r.registry, r.registration_number].filter(Boolean).map(esc).join(' · ')
+    .map((r) => [registryLabel(r.registry, origin), r.registration_number].filter(Boolean).map(esc).join(' · ')
       + (r.registered_name ? ` <span class="faint">· registered as ${esc(r.registered_name)}</span>` : ''))
     .join('<br>');
 }

@@ -95,7 +95,8 @@ export const REGISTRY_COUNTRIES = Object.freeze({
   'South Korea': ['ROK'],
   'Dominican Republic': ['FCD'],
   'Czech Republic': ['CMKU', 'ČLP', 'N Reg', 'Z Reg', 'P Reg', 'R CMKU', 'R ČLP'],
-  Romania: ['COR'],
+  // ACR is the national club, printed before its COR studbook code ("ACR COR A 56-17/140").
+  Romania: ['COR', 'ACR'],
   'United Kingdom': ['KC'],
   Russia: ['RKF', 'RKF R.'],
   'San Marino': ['LOSM', 'RISM'],
@@ -166,6 +167,15 @@ export const ISO3_COUNTRIES = Object.freeze({
 export function countryName(text) {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim();
   return ISO3_COUNTRIES[t.toUpperCase()] || t;
+}
+
+// A registry as shown to her: a foreign code with its country, "MET (Hungary)".
+// Plain for AKC and UKC, a code off the map, or when `shown` (the dog's country of
+// origin, already on the same screen) says it.
+export function registryLabel(code, shown = '') {
+  const c = countryOfRegistry(code);
+  const t = String(code ?? '').trim();
+  return c && c !== 'United States' && c !== String(shown || '').trim() ? `${t} (${c})` : t;
 }
 
 export const DEFAULT_HOME_COUNTRY = 'United States';

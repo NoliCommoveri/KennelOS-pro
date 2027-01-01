@@ -1,5 +1,6 @@
 // dogs.js — Dog List screen. Uses the shared listView component with dog-specific
 // filters, columns, and row navigation.
+import { registryLabel } from '../data/registryCountries.js';
 import { dogRepo, keepsCollar } from '../data/dogRepo.js';
 import { editionFlags } from '../data/editionConfig.js';
 import { contactRepo } from '../data/contactRepo.js';
@@ -128,7 +129,7 @@ async function init() {
       { header: 'Call name', sortable: true, sortFn: nameAsc, cell: (d) => `${collarDot(d)}<strong>${esc(d.call_name)}</strong>` },
       { header: 'Registered name', sortable: true, sortFn: registeredNameAsc, collapse: true, cell: (d) => d.registered_name ? esc(d.registered_name) : '<span class="faint">—</span>' },
       { header: 'Sex', sortable: true, sortFn: dogSexOrder, cell: (d) => sexBadge(d.sex) },
-      { header: 'Registry', collapse: true, cell: (d) => d.registry ? esc(d.registry) : '<span class="faint">—</span>' },
+      { header: 'Registry', collapse: true, cell: (d) => d.registry ? esc(registryLabel(d.registry)) : '<span class="faint">—</span>' },
       { header: 'Breed', sortable: true, sortFn: breedAsc, collapse: true, cell: (d) => esc(d.breed || '—') },
       { header: 'DOB', sortable: true, sortFn: dobAscUndatedLast, collapse: true, cell: (d) => d.date_of_birth ? esc(fmtDate(d.date_of_birth)) : '<span class="faint">—</span>' },
       { header: 'Status', sortable: true, sortFn: dogStatusOrder, cell: (d) => badge(DOG_STATUS, d.status) },

@@ -20,7 +20,7 @@
       <div>
         <a class="muted" href="dogs.html">← All dogs</a>
         <h1>Import Pedigrees</h1>
-        <p class="page-subtitle">Add one or more pedigree PDFs. Every dog on them becomes a record — pedigree only, kept out of your kennel until you bring one into use — and dogs that appear more than once, or that you already have, are matched up. Nothing is saved until you review it.</p>
+        <p class="page-subtitle">Add pedigree PDFs or paste an AKC link. Every dog on them becomes a record — pedigree only, kept out of your kennel until you bring one into use — and dogs that appear more than once, or that you already have, are matched up. Nothing is saved until you review it.</p>
       </div>
     </div>
 
@@ -32,6 +32,12 @@
         <strong>Choose pedigree PDFs</strong>
         <span class="muted">or drop them here. PDFs from AKC and most pedigree software read exactly; a scan or photo is read as best it can be — check its names.</span>
       </label>
+      <form class="ped-link-form" id="ped-link-form">
+        <label class="field">Or paste your AKC pedigree link
+          <input type="text" inputmode="url" id="ped-link" placeholder="https://www.apps.akc.org/…" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+        </label>
+        <button class="btn" type="submit">Read link</button>
+      </form>
       <div id="ped-file-list"></div>
     </section>
 
