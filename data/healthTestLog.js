@@ -102,6 +102,20 @@ export function testNameAndResult(e) {
   return { name: String(named ?? '').trim() || String(e.title ?? '').trim(), result: String(e.details?.[f.result] ?? '').trim() };
 }
 
+// One test's details moved to another test type's fields, when she changes the type of
+// one already filled in: each type keeps its name and result under its own keys, and a
+// result left behind reads as a test with none (off her website and family pages). The
+// name goes over as it reads ("OFA Hips"), so it's the same test there. Keys both types
+// have (outcome, family pages) stay. Not two test types: the details as they are.
+export function carryTestDetails(details = {}, from, to) {
+  const a = TEST_TYPE_FIELDS[from];
+  const b = TEST_TYPE_FIELDS[to];
+  if (!a || !b || from === to) return details;
+  const { name, result } = testNameAndResult({ event_type: from, details });
+  const { [a.name]: _n, [a.result]: _r, method: _m, ...rest } = details;
+  return { ...rest, ...(name ? { [b.name]: name } : {}), ...(result ? { [b.result]: result } : {}) };
+}
+
 // Each dog's completed tests as family pages show them (Waitlist: parents' health
 // tests): Map dogId → [{ name, result, outcome }], one row per test name (a retest replaces
 // the older result: the latest event_date wins), in the order first tested. A

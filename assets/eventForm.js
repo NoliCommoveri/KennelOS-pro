@@ -17,7 +17,7 @@
 // title from a details field until the user types their own; and
 // `prefill.event_date` seeds a new event's date.
 import { HistoryEvent, doneReminderChanges } from '../data/eventRepo.js';
-import { TEST_TYPE_FIELDS, testResultSuggestions } from '../data/healthTestLog.js';
+import { TEST_TYPE_FIELDS, testResultSuggestions, carryTestDetails } from '../data/healthTestLog.js';
 import { expenseRepo, splitBill } from '../data/expenseRepo.js';
 import { contactRepo } from '../data/contactRepo.js';
 import { kennelRepo } from '../data/kennelRepo.js';
@@ -395,6 +395,8 @@ export async function openEventForm(opts) {
       // we can tell an untouched default from a deliberate override.
       const prevDefault = defaultExpenseCategoryFor(draft.event_type);
       captureInputs();
+      // A health test keeps its name and result under the new type's fields.
+      draft.details = carryTestDetails(draft.details, draft.event_type, e.target.value);
       draft.event_type = e.target.value;
       // Auto-fill an empty title with the type label as a convenience.
       if (!draft.title) draft.title = descriptor(EVENT_TYPES, draft.event_type).label;
