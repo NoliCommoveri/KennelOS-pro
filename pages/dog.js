@@ -41,7 +41,7 @@ import { renderUpgradeNudge } from '../assets/upgradeNudge.js';
 import { renderTimeline } from '../assets/timeline.js';
 import { renderExpensePanel } from '../assets/expensePanel.js';
 import { openEventForm, openEventFromQuery } from '../assets/eventForm.js';
-import { renderPedigree } from '../assets/pedigree.js';
+import { renderPedigree, akcPedigreeButton } from '../assets/pedigree.js';
 import { collarDotHtml, collarLabel, isCollar, collarPickerHtml, readCollar } from '../data/collarColor.js';
 import { keepsCollar } from '../data/dogRepo.js';
 
@@ -1812,7 +1812,7 @@ function renderPedigreeSection() {
   if (!els.pedigree) return;
   if (ctx.mode === 'view' && ctx.original) {
     const bodyHtml = `<div id="dog-pedigree-mount" style="margin-top:14px;"></div>`;
-    const headerBtn = `<a class="btn btn-sm" href="pedigree.html?id=${encodeURIComponent(ctx.original.id)}">Open full view →</a>`;
+    const headerBtn = `${akcPedigreeButton(ctx.original)} <a class="btn btn-sm" href="pedigree.html?id=${encodeURIComponent(ctx.original.id)}">Open full view →</a>`;
     els.pedigree.innerHTML = renderCollapsibleCard('Pedigree', bodyHtml, headerBtn, { sectionKey: 'pedigree', hasContent: true });
     renderPedigree({
       mount: document.getElementById('dog-pedigree-mount'),

@@ -795,6 +795,10 @@ button.cal-cell:hover { border-color: var(--accent); }
 .ped-drop:hover, .ped-drop-over { border-color: var(--accent); background: var(--accent-soft); }
 .ped-link-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-top: 14px; }
 .ped-link-form .field { flex: 1 1 260px; min-width: 0; margin: 0; }
+#ped-saved-links h3 { margin: 16px 0 4px; font-size: 14px; }
+.ped-links { margin: 0; padding-left: 18px; }
+.ped-links a { color: var(--accent-dark); font-weight: 600; }
+.ped-links li { padding: 4px 0; overflow-wrap: anywhere; }
 .ped-file { border-top: 1px solid var(--border); padding: 12px 0; }
 .ped-file:first-child { margin-top: 12px; }
 .ped-file .badge { margin-left: 4px; }

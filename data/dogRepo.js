@@ -85,6 +85,21 @@ export function normalizeRegistrations(list) {
     .filter((r) => r.registry || r.registration_number);
 }
 
+// The AKC pedigree links a dog was imported from, `{ url, added_on }`, newest first:
+// several lists as one. Each AKC report (its txn_id) is kept once, under the address
+// from the first list that has it, so pass the newer list first. Anything that isn't
+// an AKC address is dropped.
+export function joinPedigreeLinks(...lists) {
+  const out = new Map();
+  for (const l of lists.flatMap((x) => (Array.isArray(x) ? x : []))) {
+    const url = String(l?.url ?? '').trim();
+    if (!/^https:\/\/www\.apps\.akc\.org\//i.test(url)) continue;
+    const key = url.match(/[?&]txn_id=(\d+)/)?.[1] || url;
+    if (!out.has(key)) out.set(key, { url, added_on: String(l.added_on ?? '') });
+  }
+  return [...out.values()].sort((a, b) => b.added_on.localeCompare(a.added_on));
+}
+
 // Walk up from a starting parent id and return the set of all ancestor ids.
 // `dogsById` is a Map of the current dog table so the walk is a pure in-memory
 // graph traversal. A `visited` set guards against pre-existing bad cycles in the
@@ -183,6 +198,7 @@ function withRegistrations(record) {
   const out = { ...record };
   if ('additional_registrations' in record) out.additional_registrations = normalizeRegistrations(record.additional_registrations);
   if ('titles' in record) out.titles = normalizeTitles(record.titles);
+  if ('pedigree_links' in record) out.pedigree_links = joinPedigreeLinks(record.pedigree_links);
   if ('country_of_origin' in record) out.country_of_origin = String(record.country_of_origin ?? '').replace(/\s+/g, ' ').trim();
   // A collar color is one of COLLAR_COLOR's or none (data/collarColor.js).
   if ('collar_color' in record) out.collar_color = isCollar(record.collar_color) ? record.collar_color : null;

@@ -8,14 +8,15 @@
 // dogs and contacts (data/tidyRules.js), so anything either would call the same
 // is raised. Nothing is ever merged by itself here: a rule's 'same' is a
 // `certain` pair, its 'ask' a `possible` one, and she decides each.
-//   - Live records only (archived ones are left alone), compared within a table.
+//   - Live records only (archived ones are left alone), compared within a table; an
+//     archived dog is compared with pedigree-only ones (tidyRules.scannedPair).
 //   - Foreign keys compare as stored, so two litters are the same dam only once
 //     her two dog records are merged; the card scans again after every merge.
 //   - Tables the edition doesn't have are skipped (SCAN_FLAGS).
 import { MATCH_RULES, dogNever } from './restoreMatch.js';
 import { dogRegKeys, dogNameKeys, registrationListsConflict } from './dogSearch.js';
 import { normName, normEmail, normPhone } from './contactSearch.js';
-import { duplicateContactFindings, dogIdentity, dogMatchKeys, eachDogPair, compareIdentities } from './tidyRules.js';
+import { duplicateContactFindings, dogIdentity, dogMatchKeys, eachDogPair, compareIdentities, scannedPair } from './tidyRules.js';
 import { duplicateApplicationPairs, duplicateDismissKeys } from './applicationDuplicates.js';
 
 // The tables scanned, in the order she sees them: parents before what hangs off
@@ -137,7 +138,7 @@ function pairAllowed(table, a, b, flags) {
 
 // Every pair: [{ key, table, a, b, strength: 'certain' | 'possible', shared: [labels] }],
 // in SCAN_TABLES order, certain first, the older record of each pair as `a`.
-//   rows: { table: rows[] } (archived rows may be included; they're skipped).
+//   rows: { table: rows[] } (archived rows may be included; they're skipped, but see scannedPair).
 //   flags: the edition's (editionFlags). dismissed(finding) → true to leave it out.
 export function findDuplicates(opts = {}) {
   const steps = scanSteps(opts);
@@ -194,7 +195,8 @@ function* scanSteps({ rows = {}, flags = {}, dismissed = () => false } = {}) {
     if (table === 'dogs') {
       // One pass over dog pairs: a file Merge's rules and the tidy-up's (so
       // nothing it would raise is missed here), each dog's keys built once.
-      eachDogPair(live.dogs.map(dogIdentity), dogScanKeys, (A, B) => {
+      eachDogPair((rows.dogs || []).filter(Boolean).map(dogIdentity), dogScanKeys, (A, B) => {
+        if (!scannedPair(A.d, B.d)) return;
         if (!dogsRuledOut(A, B)) add('dogs', A.d, B.d, ruleLevel('dogs', A.d, B.d, ctx));
         const m = compareIdentities(A, B);
         if (m) add('dogs', A.d, B.d, m.strength === 'certain' ? 'same' : 'ask');

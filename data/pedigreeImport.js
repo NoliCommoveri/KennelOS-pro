@@ -12,6 +12,9 @@
 //     whose name equals another dog's in the batch, or any dog whose name equals
 //     a dog already in the app (numbered or not — a number typed differently is
 //     the likelier story), goes to review: same dog, or a separate one.
+//   - A chart's sire or dam that matches nothing, where the dog it's the parent of is
+//     in the app with that parent recorded (often by call name alone), goes to review
+//     as well: the same dog, or a separate one.
 //   - Two sources that disagree on a dog's sire or dam go to review too; a parent
 //     already recorded on an existing dog is never overwritten.
 // New dogs are created pedigree-only (dogRepo `pedigree_only`) with the chart's
@@ -22,13 +25,14 @@
 // planImport is pure (tests/pedigreeImport.test.js); commitImport writes through
 // the repos inside one Dexie transaction, so a failed save leaves nothing behind.
 import { db } from './db.js';
-import { dogRepo, dogName } from './dogRepo.js';
+import { dogRepo, dogName, joinPedigreeLinks } from './dogRepo.js';
 import { contactRepo } from './contactRepo.js';
 import { documentRepo } from './documentRepo.js';
 import { resolveKennelIdForWrite } from './kennelScope.js';
 import { normReg, nameKey, dogRegKeys, dogNameKeys, registrationsConflict, dogRegistrationNumbers } from './dogSearch.js';
 import { splitSuffixTitles, originSuggestions } from './pedigreeParse.js';
 import { homeCountry } from './registryCountries.js';
+import { todayYMD } from './dateUtils.js';
 import { normalizeTitles, titlesOf, sameTitle, isPrefixTitle } from './dogTitles.js';
 
 // normReg (a registration number's key) lives in dogSearch.js; kept exported here
@@ -238,14 +242,20 @@ export function planImport({ files, existing = [], edits = {}, decisions = {}, h
     if (d) sure.set(c.key, d);
   }
   const dogById = new Map(existing.map((d) => [d.id, d]));
+  const recorded = new Map(); // cand key → [{ dog, side, child }]: the parents on file in its spots
   for (const n of [...nodes].sort((a, b) => a.path.length - b.path.length)) {
     const c = cands.get(candOf.get(srcId(n.fileId, n.path)));
-    if (!n.path || sure.has(c.key) || decisions[c.key]) continue;
+    if (!n.path || sure.has(c.key)) continue;
     const childKey = candOf.get(srcId(n.fileId, n.path.slice(0, -1)));
     const picked = String(decisions[childKey] || '');
     const child = sure.get(childKey) || (picked.startsWith('existing:') ? dogById.get(picked.slice(9)) : null);
-    const d = child && dogById.get(child[n.path.endsWith('s') ? 'sire_id' : 'dam_id']);
-    if (d && sharesName(c, d) && !(c.reg && registrationsConflict({ registry: c.fields.registry, registration_number: c.fields.registration_number }, d))) sure.set(c.key, d);
+    const side = n.path.endsWith('s') ? 'sire' : 'dam';
+    const d = child && dogById.get(child[`${side}_id`]);
+    // Another registered name and another number is another dog: nothing to ask.
+    const another = d && String(d.registered_name || '').trim() && c.reg && !sharesName(c, d)
+      && registrationsConflict({ registry: c.fields.registry, registration_number: c.fields.registration_number }, d);
+    if (d && !another) recorded.set(c.key, [...(recorded.get(c.key) || []), { dog: d, side, child }]);
+    if (d && !decisions[c.key] && sharesName(c, d) && !(c.reg && registrationsConflict({ registry: c.fields.registry, registration_number: c.fields.registration_number }, d))) sure.set(c.key, d);
   }
 
   const rows = [];
@@ -283,9 +293,14 @@ export function planImport({ files, existing = [], edits = {}, decisions = {}, h
       for (const d of sameName) {
         if (c.reg && registrationsConflict({ registry: c.fields.registry, registration_number: c.fields.registration_number }, d)) row.issues.push(`Same registered name as your ${dogName(d)}, but the registration numbers differ (this chart: ${c.fields.registration_number}; yours: ${dogRegistrationNumbers(d).join(', ')}).`);
       }
+      // The parent on file in this spot, when its name didn't say so and no other box is it.
+      const taken = new Set([...sure.values(), ...sameName]);
+      const onFile = [...new Map((recorded.get(c.key) || []).filter((x) => !taken.has(x.dog)).map((x) => [x.dog.id, x])).values()];
       const batchSame = (candsByName.get(nm) || []).filter((o) => o !== c && (!c.reg || !o.reg));
-      if (nm && (sameName.length || batchSame.length)) {
+      if (onFile.length || (nm && (sameName.length || batchSame.length))) {
+        if (onFile.length && !sameName.length && !batchSame.length) row.recordedParent = { name: dogName(onFile[0].dog), side: onFile[0].side, of: dogName(onFile[0].child) };
         row.choices = [
+          ...onFile.map(({ dog: d, side, child }) => ({ value: `existing:${d.id}`, label: `Same as ${dogName(d) || 'the dog'}${d.registration_number ? ` (${d.registration_number})` : ''}${d.is_archived ? ', archived' : ''}: the ${side} you have for ${dogName(child)}` })),
           ...sameName.map((d) => ({ value: `existing:${d.id}`, label: `Same as your existing ${d.registered_name}${d.call_name && d.call_name !== d.registered_name ? ` “${d.call_name}”` : ''}${d.registration_number ? ` (${d.registration_number})` : ''}` })),
           ...batchSame.map((o) => ({ value: `same:${o.key}`, label: `Same as ${o.fields.registered_name}${o.reg ? ` (${o.fields.registration_number})` : ''} from another chart` })),
           { value: 'new', label: 'A separate dog' }
@@ -340,7 +355,8 @@ export function planImport({ files, existing = [], edits = {}, decisions = {}, h
       const opts = r[`${side}Options`];
       const kept = r.existingId ? existingById.get(r.existingId)?.[`${side}_id`] : null;
       if (kept) {
-        const differs = opts.some((k) => rowByKey.get(k)?.existingId !== kept);
+        // One still being asked about isn't a difference yet.
+        const differs = opts.some((k) => { const o = rowByKey.get(k); return o?.existingId !== kept && !(o?.action === 'review' && o.choices.some((x) => x.value === `existing:${kept}`)); });
         if (opts.length && differs) r.issues.push(`Already has a ${side} recorded; it's kept, not replaced.`);
         r[`${side}Key`] = null;
       } else if (opts.length === 1) {
@@ -401,8 +417,10 @@ export function originFields(r) {
 // contact on file (tagged Breeder if it isn't), or a name to add as a new contact
 // (the same new name on two charts is one contact). When the contact has a kennel
 // and the chart's dog has no breeder kennel, that kennel becomes it.
+// links: [{ fileId, url }] — the AKC links pasted, each kept on its chart's dog
+// (`pedigree_links`); not counted as filling the dog in.
 // Returns { created, updated, subjects: { fileId → dogId }, contactsCreated, fileErrors }.
-export async function commitImport(plan, { storeFiles = [], breeders = [] } = {}) {
+export async function commitImport(plan, { storeFiles = [], breeders = [], links = [] } = {}) {
   if (!plan.ready) throw new Error('Resolve the dogs marked for review before importing.');
   const byKey = new Map(plan.rows.map((r) => [r.key, r]));
   const idOf = new Map();
@@ -464,6 +482,12 @@ export async function commitImport(plan, { storeFiles = [], breeders = [] } = {}
         idOf.set(r.key, d.id);
         created++;
       }
+    }
+
+    for (const l of links) {
+      const row = plan.rows.find((r) => r.subjectOf.includes(l.fileId));
+      const d = row && await dogRepo.getById(idOf.get(row.key));
+      if (d) await dogRepo.update(d.id, { pedigree_links: joinPedigreeLinks([{ url: l.url, added_on: todayYMD() }], d.pedigree_links) });
     }
 
     const made = new Map(); // personKey → contact made by this import

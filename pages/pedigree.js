@@ -11,7 +11,7 @@
 // its whole job is to center lineage on any dog you have a record of, and a
 // pedigree that stops at a kennel boundary is worse than no filter at all.
 import { dogRepo, dogName } from '../data/dogRepo.js';
-import { renderPedigree } from '../assets/pedigree.js';
+import { renderPedigree, akcPedigreeButton } from '../assets/pedigree.js';
 import { renderKennelTree, focusKennelTreeDog } from '../assets/kennelTree.js';
 import { esc, param, dogOptgroups } from '../assets/ui.js';
 import { editionFlags } from '../data/editionConfig.js';
@@ -19,6 +19,7 @@ import { editionFlags } from '../data/editionConfig.js';
 const rootSel = document.getElementById('ped-root');
 const gensSel = document.getElementById('ped-gens');
 const openLink = document.getElementById('ped-open-record');
+const akcLink = document.getElementById('ped-akc');
 const mount = document.getElementById('pedigree-mount');
 const msg = document.getElementById('page-msg');
 
@@ -49,9 +50,11 @@ async function show(id) {
   if (!id || hiddenArchived) {
     mount.innerHTML = `<div class="empty-state">Choose a dog to view its pedigree.</div>`;
     openLink.style.visibility = 'hidden';
+    akcLink.innerHTML = '';
     return;
   }
   openLink.style.visibility = 'visible';
+  akcLink.innerHTML = akcPedigreeButton(rootDog);
   openLink.href = `dog.html?id=${encodeURIComponent(id)}`;
   // Keep the URL in sync so the view is shareable and the back button works.
   const url = new URL(location.href);

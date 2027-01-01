@@ -79,7 +79,9 @@ export const SYNC_REGISTRY = Object.freeze({
       // same dog on the next card.
       'public_id'
     ],
-    private: ['notes'],
+    // `pedigree_links`: the AKC links its pedigree was imported from ([{ url, added_on }]).
+    // Private: anyone holding one can open that AKC report.
+    private: ['notes', 'pedigree_links'],
     pending: []
   },
 

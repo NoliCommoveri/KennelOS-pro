@@ -19,7 +19,7 @@ import {
   WAITLIST_OFFER_REFERENCES, EXPENSE_REFERENCES, BREED_FEEDING_SCHEDULE_REFERENCES, ACCOUNT_REFERENCES, DOCUMENT_REFERENCES,
   findBlockingReferences
 } from './referenceRegistry.js';
-import { dogRepo } from './dogRepo.js';
+import { dogRepo, joinPedigreeLinks } from './dogRepo.js';
 import { contactRepo } from './contactRepo.js';
 import { kennelRepo } from './kennelRepo.js';
 import { accountRepo } from './accountRepo.js';
@@ -129,6 +129,7 @@ export function mergedChanges(kind, keep, drop, choices = {}) {
   for (const [key, v] of Object.entries(drop)) {
     if (NEVER_COPY.has(key) || groupKeys.has(key) || spec.unions.includes(key)) continue;
     if (spec.registrations && key === 'additional_registrations') continue;
+    if (key === 'pedigree_links') continue; // joined below
     if (blank(keep[key]) && !blank(v)) changes[key] = v;
     else if (!blank(v) && choices[key] === 'drop' && !same(keep[key], v)) changes[key] = v;
   }
@@ -146,8 +147,10 @@ export function mergedChanges(kind, keep, drop, choices = {}) {
     const kn = String(keep.notes || '').trim();
   const dn = String(drop.notes || '').trim();
   if (dn && dn !== kn && !kn.includes(dn)) changes.notes = kn ? `${kn}\n\n${dn}` : dn;
-  // A merged dog's co-owners never include its owner.
+  // A merged dog keeps both records' AKC links, and its co-owners never include its owner.
   if (kind === 'dog') {
+    const links = joinPedigreeLinks(keep.pedigree_links, drop.pedigree_links);
+    if (links.length > (keep.pedigree_links || []).length) changes.pedigree_links = links;
     const owner = changes.owner_contact_id ?? keep.owner_contact_id;
     const co = changes.co_owner_contact_ids ?? keep.co_owner_contact_ids;
     if (owner && (co || []).includes(owner)) changes.co_owner_contact_ids = co.filter((id) => id !== owner);

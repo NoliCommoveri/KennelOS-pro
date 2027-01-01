@@ -74,7 +74,7 @@ export function mountDuplicateScan(root, { flash = () => {} } = {}) {
   let unusedFiles = [];
 
   const describe = (table, r) => {
-    const text = describeRecord(table, r, names.nameOf) || 'No details';
+    const text = `${describeRecord(table, r, names.nameOf) || 'No details'}${r.is_archived ? ' · archived' : ''}`;
     return r.created_at ? `${text} · entered ${fmtDate(String(r.created_at).slice(0, 10))}` : text;
   };
 

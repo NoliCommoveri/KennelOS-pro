@@ -4,7 +4,8 @@
 // chart layout), or data/akcPedigreePage.js for a link;
 // matching and saving are data/pedigreeImport.js. Nothing is written until
 // Import, and the PDFs themselves are dropped afterwards unless a file's
-// "Save to Documents" box is ticked (Pro — Lite has no document storage).
+// "Save to Documents" box is ticked (Pro — Lite has no document storage). A link is
+// kept on its pedigree's dog and listed under the paste box, to open on AKC again.
 // Where the edition has contacts, each chart's breeder is saved as one: the
 // contact on file with that name, or a new one (its own control on the file card).
 import { dogRepo, dogName } from '../data/dogRepo.js';
@@ -17,7 +18,7 @@ import { registryLabel } from '../data/registryCountries.js';
 import { planImport, commitImport, breederName, matchBreederContacts } from '../data/pedigreeImport.js';
 import { ownKennels, getActiveKennelId } from '../data/kennelScope.js';
 import { titleSuggestions, splitTitleInput, normalizeTitles } from '../data/dogTitles.js';
-import { esc, badge } from '../assets/ui.js';
+import { esc, badge, fmtDate, safeHref } from '../assets/ui.js';
 import { SEX } from '../data/vocab.js';
 
 const els = {
@@ -25,6 +26,7 @@ const els = {
   drop: document.getElementById('ped-drop'),
   linkForm: document.getElementById('ped-link-form'),
   link: document.getElementById('ped-link'),
+  savedLinks: document.getElementById('ped-saved-links'),
   fileList: document.getElementById('ped-file-list'),
   review: document.getElementById('ped-review'),
   tabs: document.getElementById('ped-review-tabs'),
@@ -236,6 +238,19 @@ els.fileList.addEventListener('change', (e) => {
   if (k) state.files.find((f) => f.id === k.dataset.kennel).kennelId = k.value;
 });
 
+// --- Links already imported --------------------------------------------------
+// Newest first; past the first few, the rest fold away. An archived dog's are left out.
+const LINKS_SHOWN = 5;
+function renderSavedLinks(dogs) {
+  const links = dogs.filter((d) => !d.is_archived)
+    .flatMap((d) => (d.pedigree_links || []).map((l) => ({ ...l, name: d.registered_name || dogName(d) })))
+    .sort((a, b) => b.added_on.localeCompare(a.added_on) || a.name.localeCompare(b.name));
+  const list = (ls) => `<ul class="ped-links">${ls.map((l) => `<li><a href="${esc(safeHref(l.url))}" target="_blank" rel="noopener noreferrer">${esc(l.name)}</a> <span class="muted">${esc(fmtDate(l.added_on))}</span></li>`).join('')}</ul>`;
+  const more = links.slice(LINKS_SHOWN);
+  els.savedLinks.innerHTML = links.length ? `<h3>Open on AKC again</h3>${list(links.slice(0, LINKS_SHOWN))}
+    ${more.length ? `<details><summary>${more.length} more</summary>${list(more)}</details>` : ''}` : '';
+}
+
 // --- Review -----------------------------------------------------------------
 const needsAttention = (r) => r.action === 'review' || r.sireConflict || r.damConflict || !r.name || r.issues.length
   || (r.action === 'new' && !r.breed);
@@ -259,7 +274,7 @@ function parentCell(r, side) {
 function statusCell(r) {
   if (r.choices) {
     const options = r.choices.map((c) => `<option value="${esc(c.value)}"${state.decisions[r.key] === c.value ? ' selected' : ''}>${esc(c.label)}</option>`).join('');
-    return `<select data-decide="${esc(r.key)}"${r.action === 'review' ? ' class="ped-needs"' : ''}><option value="">Same name as another dog — choose…</option>${options}</select>`;
+    return `<select data-decide="${esc(r.key)}"${r.action === 'review' ? ' class="ped-needs"' : ''}><option value="">${r.recordedParent ? `Is this ${esc(r.recordedParent.name || 'the same dog')}, the ${r.recordedParent.side} you have for ${esc(r.recordedParent.of)}?` : 'Same name as another dog — choose…'}</option>${options}</select>`;
   }
   if (r.action === 'existing') {
     const d = state.existing.find((x) => x.id === r.existingId);
@@ -416,7 +431,7 @@ els.commit.addEventListener('click', async () => {
       if (pick.startsWith('contact:')) return { fileId: f.id, contactId: pick.slice(8) };
       return pick === 'new' ? { fileId: f.id, name } : null;
     }).filter(Boolean) : [];
-    const res = await commitImport(state.plan, { storeFiles, breeders });
+    const res = await commitImport(state.plan, { storeFiles, breeders, links: readyFiles().filter((f) => f.akc).map((f) => ({ fileId: f.id, url: f.akc.url })) });
     const subjects = [...new Map(readyFiles().filter((f) => res.subjects[f.id])
       .map((f) => [res.subjects[f.id], { name: f.parsed.dogs.get('')?.registered_name, id: res.subjects[f.id] }])).values()];
     els.done.innerHTML = `<section class="card">
@@ -432,6 +447,7 @@ els.commit.addEventListener('click', async () => {
     state.view = null;
     state.existing = await loadExisting();
     await loadContacts();
+    renderSavedLinks(state.existing);
     replan();
     els.done.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (e) {
@@ -464,6 +480,8 @@ async function loadContacts() {
   if (!recordsBreeders()) return;
   state.contacts = await contactRepo.getAll({ includeArchived: false }).catch(() => state.contacts);
 }
+
+loadExisting().then(renderSavedLinks);
 
 // Own kennels, for filing a kept PDF when there's more than one and none is active.
 if (editionFlags.documents) ownKennels().then((ks) => { state.kennels = ks; }).catch(() => {});

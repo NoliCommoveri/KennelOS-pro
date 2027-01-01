@@ -7,8 +7,10 @@
 // positions as it is with a PDF. The result has parsePedigree's shape and goes
 // through the same review and save (data/pedigreeImport.js).
 //
-// A link carries her AKC session, so it's only ever sent to AKC: never stored,
-// logged or shown. No DOM here, so it's tested directly (tests/akcPedigreePage.test.js).
+// A link carries an AKC session and doesn't open without it, so the whole address is
+// kept (`pedigree_links` on the dog, written by commitImport) to open the page again
+// from Import Pedigrees. It's only ever sent to AKC: never logged, and private in
+// data/syncRegistry.js. No DOM here, so it's tested directly (tests/akcPedigreePage.test.js).
 import { parseHeader, chartDog, fillSubject } from './pedigreeParse.js';
 
 const TIMEOUT_MS = 30000;

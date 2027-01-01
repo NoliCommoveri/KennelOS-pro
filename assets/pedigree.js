@@ -21,7 +21,7 @@
 // that spot (its child's sire or dam) in place — a dog on file, a new
 // pedigree-only dog, or cleared (data/pedigreeEdit.js). The tree redraws after.
 import { dogRepo, dogName } from '../data/dogRepo.js';
-import { esc, fmtDate, dogOptgroups } from './ui.js';
+import { esc, fmtDate, dogOptgroups, safeHref } from './ui.js';
 import { setParent, addNewParent, spotCandidates, sexCorrectable, spotFixable, litterParentMismatch } from '../data/pedigreeEdit.js';
 import { litterRepo } from '../data/litterRepo.js';
 import { editionFlags } from '../data/editionConfig.js';
@@ -413,4 +413,11 @@ function fixSpotDialog({ dogs, childId, role }) {
     overlay.addEventListener('click', (e) => { if (e.target === overlay) done(false); });
     if (!current) $('#pf-name').focus();
   });
+}
+
+// The button that opens the AKC page a dog's pedigree was imported from (its newest
+// link), or '' without one. On the dog page's Pedigree card and the Pedigree page.
+export function akcPedigreeButton(dog) {
+  const url = dog?.pedigree_links?.[0]?.url;
+  return url ? `<a class="btn btn-sm" href="${esc(safeHref(url))}" target="_blank" rel="noopener noreferrer">See the AKC pedigree ↗</a>` : '';
 }

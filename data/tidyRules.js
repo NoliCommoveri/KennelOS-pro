@@ -531,10 +531,18 @@ export function eachDogPair(ids, keys, fn) {
   }
 }
 
+// Archived dogs are left alone, except beside a pedigree-only one: a pedigree import
+// can add an ancestor again that she already has, archived.
+export function scannedPair(a, b) {
+  if (!a.is_archived && !b.is_archived) return true;
+  return !!a.is_archived !== !!b.is_archived && !!(a.is_archived ? b : a).pedigree_only;
+}
+
 export function duplicateDogFindings(dogs) {
-  const ids = dogs.filter((d) => !d.is_archived).map(dogIdentity);
+  const ids = dogs.map(dogIdentity);
   const out = [];
   eachDogPair(ids, dogMatchKeys, (A, B) => {
+    if (!scannedPair(A.d, B.d)) return;
     const m = compareIdentities(A, B);
     if (m) out.push(dogFinding(A.d, B.d, m));
   });

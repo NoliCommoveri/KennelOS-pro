@@ -812,7 +812,7 @@ class Tidy extends FindingsTask {
       return [r.email, r.phone, r.address, r.kennel_id && this.kennel(r.kennel_id)].filter(Boolean).join(' · ') || 'No other details';
     }
     return [r.registered_name, r.registration_number && `#${r.registration_number}`, r.date_of_birth && `born ${fmtDate(r.date_of_birth)}`,
-      r.pedigree_only ? 'pedigree only' : label(OWNERSHIP_TYPE, r.ownership_type),
+      r.pedigree_only ? 'pedigree only' : label(OWNERSHIP_TYPE, r.ownership_type), r.is_archived && 'archived',
       r.owner_contact_id && `owner ${this.contact(r.owner_contact_id)}`].filter(Boolean).join(' · ') || 'No other details';
   }
 
