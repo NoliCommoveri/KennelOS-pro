@@ -125,7 +125,9 @@ export async function keepKennelWebsite(kennelId) {
 
 async function records(kennel) {
   const [dogs, litters, pairings, accounts, events, contacts, kennels] = await Promise.all([
-    dogRepo.getAll({ includeArchived: true }),
+    // Pedigree-only dogs too: they're most of a dog's ancestors (siteExport.js lineage).
+    // Never sent as dogs of their own.
+    dogRepo.getAll({ includeArchived: true, includePedigreeOnly: true }),
     litterRepo.getAll(),
     pairingRepo.getAll(),
     editionFlags.accounts ? accountRepo.getAll() : [],

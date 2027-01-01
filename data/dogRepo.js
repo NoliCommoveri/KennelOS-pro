@@ -235,8 +235,8 @@ export const dogRepo = {
   // Pedigree-only dogs (`pedigree_only: true`) are left out of every list by
   // default, so they never reach a roster, picker, report, cap count or the
   // waitlist. Only pedigree building asks for them: the pedigree tree and page,
-  // the dog form's Sire/Dam pickers, pedigree import, and the dog CSV import's
-  // matching. getById is unaffected, so links into them still resolve.
+  // the dog form's Sire/Dam pickers, pedigree import, the dog CSV import's
+  // matching, and the website update (ancestors only). getById is unaffected, so links into them still resolve.
   async getAll({ includeArchived = false, includePedigreeOnly = false } = {}) {
     const all = await base.getAll({ includeArchived });
     return includePedigreeOnly ? all : all.filter((d) => !d.pedigree_only);
